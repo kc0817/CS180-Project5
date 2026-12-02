@@ -5,6 +5,7 @@ import java.awt.event.KeyEvent;
 public class Input implements KeyListener {
     public int dx;
     public int dy;
+    public int dz;
 
     // --- WASD keyboard controls -------------------------------------------
     // w/s move along the y axis (0, ±1); a/d move along the x axis (±1, 0).
@@ -22,6 +23,12 @@ public class Input implements KeyListener {
                 break;
             case KeyEvent.VK_D:
                 dx = 1;
+                break;
+            case KeyEvent.VK_E:
+                dz = 1;
+                break;
+            case KeyEvent.VK_Q:
+                dz = -1;
                 break;
             default:
                 return; // ignore other keys
@@ -42,6 +49,12 @@ public class Input implements KeyListener {
                 break;
             case KeyEvent.VK_D:
                 dx = 0;
+                break;
+            case KeyEvent.VK_E:
+                dz = 0;
+                break;
+            case KeyEvent.VK_Q:
+                dz = 0;
                 break;
             default:
                 return; // ignore other keys

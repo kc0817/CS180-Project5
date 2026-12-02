@@ -60,7 +60,7 @@ public class Game {
         dt = dtNanos / 1e9;
         prevNanos = curNanos;
         System.out.println(input);
-        player.move(input.dx, input.dy);
+        player.move(input.dx, input.dy, input.dz);
         Level cur = getCurLevel();
         if (camera.getSightX()/2 > cur.getXDim()-camera.getSightX()/2)
             camera.setX(cur.getXDim()/2.);

@@ -44,11 +44,12 @@ public class Player {
     //     which keeps (x - y) constant, i.e. a grid delta along (1, 1);
     //   - diagonal input (both non-zero) travels along a single isometric grid
     //     line, i.e. only one grid axis changes (here, x).
-    public void move(int dx, int dy) {
+    public void move(int dx, int dy, int dz) {
         double step = speed * game.getDt();
         boolean horizontal = dx != 0 && dy == 0;
         boolean vertical = dx == 0 && dy != 0;
 
+        z += dz * step;
         if (horizontal) {
             // Pure horizontal screen motion => grid delta (1, -1).
             // Divide by sqrt(2) so the grid-space step length equals `step`.
