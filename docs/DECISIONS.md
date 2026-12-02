@@ -5,7 +5,7 @@ The ability to push rocks and ramps around to progress further in the game.
 This is the right size, because it implies that I need some type of dynamic collision detection and collision resolution (I am aiming for grid based). I expect it to change play because I want to design levels that require the player to push ramps around in order to progress higher in the map, to push boulders in holes or to use goat charges to break blocks as a method of reaching new areas. The tests would check collision edge cases of when a player is in contact with a pushable object, they would check when a player can/cannot push blocks, they would check that pushed blocks are correctly updated in the game map, and that goats break only blocks that are breakable. 
 
 Decomposition:
-1. Isometric rendering of grid tiles and player with substitute sprites
+1. Isometric rendering of grid tiles and player sprites
 - Oracle: eyes
 2. Order objects based on back to front, bottom to top rendering order
 - Oracle: eyes
@@ -61,7 +61,17 @@ Went wrong: If I gave the agent a correct level.txt file as reference it wouldn'
 Prompt Entry 2:
 1. (Summarized): I asked the model to read the helper functios I made in Game and GamePanel to convert grid coordinates into isometric coordinates, to ge the current level, and to get the spritesheet location of a certain tile. Then I asked it to fill out the paintComponent function in GamePanel by loooping over the board in the current level, matching each tile code with its corresponding spritesheet locatino, athen creating an image from that and then drawing that image on to JPanel using the 10 parameter drawImage function in Graphics. Also, this time I asked if it had any questions because I had a theory that last time, the model wasn't confident abou the implementation but just didn't raise any concerns.
 2. The model then asked me a question about the image drawing. It said that JPanel defines +y as downwards and wanted to confirm that to then draw an image upright, the top y of the image should be the bottom y - 32. also it automatically recognized 2 compile errors that I missed when I was making the helper functions and asked to correct them. then it gave me 3 preloaded answers, and I picked the one that confirmed its question and allowed it to fix the compile errors.
-Result:
+Result: Because my prompt was very specific, the model achieved what I asked for. However, a downside of this specificity is that there ended up still being other parts of the program that were unfinished that blocked the rendering from actually working. For example, the model didn't implement any z-ordering (which is good, I just think this is an interesting thing to note).
 
-Verified by:
-Went wrong:
+Verified by: eyes
+Went wrong: nothing
+
+Prompt Entry 3:
+1. change the Player move functino so that when dx = +-1 and dy = 0, the player actually moves horizontal when drawing it to the gamepanel (when dx = 0 and dy = +-1, player should move vertically). to do this you need to like invert the isometric conversion. and when both dx and dy are non zero, then the player should mvoe along the grid lines. make sense? YOU SHOULD ONLY CHANGE PLAYER.JAVA
+
+2. the diagonal case doesn't work. you shouldn't chnage botht he x and y because both of them are nonzero. when both dx and dy are pressed you should only be changing x or y
+
+Result: after the first propmt, the model correctly implemented the movement if w/s or a/d was pressed, but incorrectly if both horizontal and vertical movement was requested. I thought that I specified the error enough in the second prompt, but apparently not because the second output didn't work either. So I ended up writing the code myself because it would have taken another few minutes to repropmt and get changes back, when I could have just made this change myself in a few minutes.
+
+Verified by: test + eyes
+Went wrong: I learned that I should only prompt the model for bigger, tasks, not miscellaneous items like this because it's just not time effective.

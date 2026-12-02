@@ -2,9 +2,20 @@ package src;
 
 public class Level {
     private int[][][] board;
+    private int[] start;
+    private int[] end;
 
-    public Level(int[][][] board) {
+    public Level(int[][][] board, int[] start, int[] end) {
         this.board = board;
+        this.start = start;
+        this.end = end;
+    }
+    
+    public int[] getStart() {
+        return start;
+    }
+    public int[] getEnd() {
+        return end;
     }
 
     public int getXDim() {

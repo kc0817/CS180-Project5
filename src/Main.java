@@ -6,22 +6,10 @@ public class Main {
     
     public static void main(String[] args) {
         int FPS = 60;
-        Game game = new Game();
+        Game game = new Game(FPS);
         SwingUtilities.invokeLater(() -> createGUI(game));
 
-        long desiredDtNanos = (long)(1e9/FPS);
-        long prevNanos = 0;
         while (true) {
-            long dtNanos = System.nanoTime() - prevNanos;
-            if (dtNanos < desiredDtNanos) {
-                try {
-                    Thread.sleep((desiredDtNanos - dtNanos) / (long)1e6);
-                } catch (InterruptedException e) {
-                    System.out.println("dt loop interrupted, stopping main thread");
-                    break;
-                }
-            }
-            prevNanos = System.nanoTime();
             game.update();
         }
     }
