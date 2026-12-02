@@ -48,7 +48,7 @@ public class Player {
         double step = speed * game.getDt();
         boolean horizontal = dx != 0 && dy == 0;
         boolean vertical = dx == 0 && dy != 0;
-
+        // add to github
         z += dz * step;
         if (horizontal) {
             // Pure horizontal screen motion => grid delta (1, -1).
