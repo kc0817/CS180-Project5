@@ -11,7 +11,7 @@ Decomposition:
 - Oracle: eyes
 2. Keyboard input for player movement
 - Oracle: run
-3. Animation and sprite retrieval infrastructure for tiles
+3. World scrolling (the camera doesn't see the whole map, it moves around to reveal new tiles)
 Oracle: test + run
 4. Collision detection between player and inanimate objects
 Oracle: test + run
@@ -44,6 +44,24 @@ Oracle: eyes + run
 - Ramps act as methods to climb to a new grid height to progress the level
 3. Three stages: There are 5 levels, and you can press n to go backwards a level and m to go forwards
 4. Animation: player has idle and walk animations, and both the goat and vine enemies have animations when they move around
-5. Twists: breakable and pushable objects
+5. Twists: breakable and pushable objects -->
 
-Prompt entries (6-8 total for most important prompts): -->
+Prompt entries (6-8 total for most important prompts): 
+Prompt Entry 1:
+1. i just created a Game.java. I want you to fill out readLevels as such: readLevels should look through each file in the levels folder, and for each file, create a new Level and add it tothe levels array. for each level.txt you should parse it as such: the first 3 numbers on teh first line will always be the x, y, z grid dimensions respectively of that level. then the next block fo lines that do not contain an empty line will be the lowest z level of the grid. then, the next blcok of lines that do not contain empty lines will be the second lowest z level fo the grid. you should fill out tye board of each level in this way accordingly.
+2. I want you to change the error handling you did in Game to let the exceptions stop the program. if one of the level text files are defined wrong, i want to stop th8e program. or if a file doens't exist, stop the program.don't catch teh exceptoin and allow the program to keep running
+
+Result:
+- the agent's first changes assumed that the line where the txt specifies the x, y, z dimensions of the grid would not necessarily be the first line, adding ~20 lines of overhead code that I deleted. Later in the file if there were empty lines, it assumed that I wanted an empty grid layer when I meant that empty lines are just there for formatting reasons (so I rewrote this code).
+- in teh model's second changes, it saw my changes but still didn't understand that empty lines are just for formatting and it still thinks that they mean empty grid layers. but it did implement the exception handling correctly
+
+Verified by: passing in correctly formatted and incorrectly formated level.txt files 
+Went wrong: If I gave the agent a correct level.txt file as reference it wouldn't have misunderstood me
+
+Prompt Entry 2:
+1. (Summarized): I asked the model to read the helper functios I made in Game and GamePanel to convert grid coordinates into isometric coordinates, to ge the current level, and to get the spritesheet location of a certain tile. Then I asked it to fill out the paintComponent function in GamePanel by loooping over the board in the current level, matching each tile code with its corresponding spritesheet locatino, athen creating an image from that and then drawing that image on to JPanel using the 10 parameter drawImage function in Graphics. Also, this time I asked if it had any questions because I had a theory that last time, the model wasn't confident abou the implementation but just didn't raise any concerns.
+2. The model then asked me a question about the image drawing. It said that JPanel defines +y as downwards and wanted to confirm that to then draw an image upright, the top y of the image should be the bottom y - 32. also it automatically recognized 2 compile errors that I missed when I was making the helper functions and asked to correct them. then it gave me 3 preloaded answers, and I picked the one that confirmed its question and allowed it to fix the compile errors.
+Result:
+
+Verified by:
+Went wrong:
