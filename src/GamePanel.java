@@ -55,8 +55,8 @@ public class GamePanel extends JPanel {
         double y_ = y - c.getY();
         double z_ = z - c.getZ();
 
-        int isoY = getWidth()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
-        int isoX = getHeight()/2 + (int)((16 * (x_ - y_)) * drawScale);
+        int isoY = getHeight()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
+        int isoX = getWidth()/2 + (int)((16 * (x_ - y_)) * drawScale);
         return new int[] {isoX, isoY};
     }
     
@@ -66,9 +66,31 @@ public class GamePanel extends JPanel {
         super.paintComponent(g);
         Level level = game.getCurLevel();
         Camera c = game.getCamera();
-        for (int z = Math.max(c.getZMin(), 0); z < Math.min(c.getZMax(), level.getZDim()); z++) {
-            for (int y = Math.max(c.getYMin(), 0); y < Math.min(c.getYMax(), level.getYDim()); y++) {
-                for (int x = Math.max(c.getXMin(), 0); x < Math.min(c.getXMax(), level.getXDim()); x++) {
+        int z_min = 0, z_max = level.getZDim();
+        // int z_min = Math.max(0, (int)(c.getZ() - c.getHeight()/(2 * .25)));
+        // int z_max = Math.min(level.getZDim(), (int)(c.getZ() + c.getHeight()/(2 * .25))+1);
+        // int y_min = 0;
+        // int y_max = level.getYDim();
+        Vector2 origin = new Vector2(c.getX(), c.getY());
+        // Grid-space directions of the screen's horizontal and vertical axes.
+        // In gridCoordsToPanelCoords, isoX ∝ (x - y) and isoY ∝ (x + y) with no
+        // √2 term, so these basis vectors must stay UN-normalized: the screen
+        // corner offset is exactly i.mult(width/2).add(j.mult(height)).
+        Vector2 i = new Vector2(1, -1), j = new Vector2(-1, -1);
+
+        Vector2 diag = i.mult(c.getWidth()/2.).add(j.mult(c.getHeight())); // from camera to top right of camera frame (expressed in grid coords)
+        Vector2 topRight = origin.add(diag); 
+        Vector2 bottomLeft = origin.sub(diag);
+
+        for (int z = z_min; z < z_max; z++) {
+            double zShift = (z - c.getZ()) * tileHeight / 16.0;
+            int y_min = Math.max(0, (int) Math.floor(topRight.y + zShift) - 1);
+            int y_max = Math.min(level.getYDim(), (int) Math.floor(bottomLeft.y + zShift) + 1);
+            for (int y = y_min; y < y_max; y++) {
+                double cur_y_dif  = Math.abs(y - c.getY());
+                // int x_min = Math.max(0, (int)(c.getX() - y_dif + cur_y_dif));
+                // int x_max = Math.min(level.getXDim(), (int)(c.getX() + y_dif - cur_y_dif)+1);
+                for (int x = 0; x < level.getXDim(); x++) {
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
                     if (!tileMap.containsKey(code)) {
@@ -98,5 +120,18 @@ public class GamePanel extends JPanel {
         int[] playerIsoCoords = gridCoordsToPanelCoords(c, p.getX()-.5, p.getY()+.5, p.getZ());
         g2.setColor(Color.black);
         g2.drawRect(playerIsoCoords[0], playerIsoCoords[1], spriteTileSize * drawScale, spriteTileSize * drawScale);
+        
+        g2.setColor(Color.black);
+        double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
+        double dy = c.getHeight() / 2 * spriteTileSize * drawScale;
+        int left = (int)(getWidth()/2. - dx);
+        int top = (int)(getHeight()/2. - dy);
+        int screenWidth = (int)(2 * dx);
+        int screenHeight = (int)(2 * dy);
+        g2.drawRect(left, top, screenWidth, screenHeight);
+        // g2.fillRect(0, 0, left, getHeight());
+        // g2.fillRect(0, 0, getWidth(), top);
+        // g2.fillRect(0, screenHeight + top, getWidth(), top);
+        // g2.fillRect(screenWidth + left, 0, left, getHeight());
     }
 }
