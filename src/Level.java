@@ -31,7 +31,7 @@ public class Level {
         if (x < 0 || x >= board.length
                 || y < 0 || y >= board[0].length
                 || z < 0 || z >= board[0][0].length)
-            throw new IllegalArgumentException("coordinates out of range of board: " + x + ", " + y + ", " + z);
+            throw new IllegalArgumentException("coordinates out of range of board: " + x + ", " + y + ", " + z + ", with dimensions: " + getXDim() + ", " + getYDim() + ", " + getZDim());
         return board[x][y][z];
     }
 
