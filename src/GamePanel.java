@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import javax.imageio.ImageIO;
 import javax.swing.JPanel;
-import java.util.HashMap;
 import java.awt.Color;
 /**
  * The main drawing surface for the game.
@@ -17,8 +16,8 @@ public class GamePanel extends JPanel {
     public final int drawScale = 4;
     public final int y_buffer = 10; // after draw scaling
     public final int tileHeight = 9; // before draw scaling
+    public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
     private Game game;
-    private HashMap<Integer, Tile> tileMap;
     private BufferedImage tileSpritesheet;
     private BufferedImage playerSpritesheet;
 
@@ -29,11 +28,6 @@ public class GamePanel extends JPanel {
         setFocusable(true);
         addKeyListener(game.getInput());
         requestFocusInWindow();
-        tileMap = new HashMap<>();
-        tileMap.put(0, null);
-        tileMap.put(1, new Tile("grass", 2, 2));
-        tileMap.put(2, new Tile("dirt", 0, 0));
-        tileMap.put(3, new Tile("stone", 6, 5));
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
         } catch (IOException e) {
@@ -57,13 +51,13 @@ public class GamePanel extends JPanel {
 
         // int isoY = getHeight()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
         // int isoX = getWidth()/2 + (int)((16 * (x_ - y_)) * drawScale);
-        int screenX = (int)((16 * x_ - 16 * y_ - 16) * drawScale) + getWidth()/2;
+        int screenX = (int)((16 * x_ - 16 * y_) * drawScale) + getWidth()/2;
         int screenY = (int)((8 * x_ + 8 * y_ - 9*z_) * drawScale) + getHeight()/2;
         return new int[] {screenX, screenY};
     }
     private double[] panelCoordsToGridCoords(Camera c, int sx, int sy, double gridZ) {
         Vector2 arg = new Vector2(
-            (sx-getWidth()/2)/drawScale + 16,
+            (sx-getWidth()/2)/drawScale,
             (sy-getHeight()/2)/drawScale + 9 * (gridZ - c.getZ())
         );
         double i = 1/256. * (8 * arg.x + 16 * arg.y) + c.getX();
@@ -122,20 +116,25 @@ public class GamePanel extends JPanel {
                 for (int x = x_min; x < x_max; x++) {
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
-                    if (!tileMap.containsKey(code)) {
+                    if (!game.getTileMap().containsKey(code)) {
                         throw new IllegalStateException("No tile defined for code "
                                 + code + " at (" + x + ", " + y + ", " + z + ")");
                     }
-                    Tile tile = tileMap.get(code);
+                    Tile tile = game.getTileMap().get(code);
                     if (tile == null) {
                         continue; // empty cell, nothing to draw
                     }
                     // Spritesheet bounding box: {left, top, right, bottom} in pixels.
                     int[] sheet = getTileSpritesheetLoc(tile.spritesheetX(), tile.spritesheetY());
-                    // Panel anchor: the tile's left-bottom corner.
-                    int[] panel = gridCoordsToPanelCoords(c, x, y, z);
+                    // Panel anchor: the top corner of the block's top face. Block z
+                    // fills heights [z, z+1], so its top face sits at height z+1
+                    // (where something standing on it has its feet).
+                    int[] panel = gridCoordsToPanelCoords(c, x, y, z + 1);
+                    int panelX = panel[0] - spriteTileSize * drawScale / 2;
+                    // The sprite has transparent rows above the top face's corner.
+                    int panelY = panel[1] - spriteTopPadding * drawScale;
                     g.drawImage(tileSpritesheet,
-                            panel[0], panel[1], panel[0] + spriteTileSize * drawScale, panel[1] + spriteTileSize * drawScale,
+                            panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
                             sheet[0], sheet[1], sheet[2], sheet[3],
                             this);
                 }
@@ -144,9 +143,22 @@ public class GamePanel extends JPanel {
 
         Graphics2D g2 = (Graphics2D)g;
         Player p = game.getPlayer();
-        int[] playerIsoCoords = gridCoordsToPanelCoords(c, p.getX(), p.getY(), p.getZ());
+        int[] playerIsoCoords = gridCoordsToPanelCoords(c, p.getX(), p.getY(), (int)p.getZ());
         g2.setColor(Color.black);
-        g2.drawRect(playerIsoCoords[0], playerIsoCoords[1], spriteTileSize * drawScale, spriteTileSize * drawScale);
+        int s = spriteTileSize * drawScale;
+        g2.drawRect(playerIsoCoords[0]-s/2, playerIsoCoords[1]-s/2, s, s);
+        int[] test = gridCoordsToPanelCoords(c, (int)p.getX(), (int)p.getY(), (int)p.getZ());
+        g2.fillOval(test[0]-10, test[1]-10, 20, 20);
+        // The hitbox is an axis-aligned square in grid space, which projects to
+        // a diamond in this isometric view, so draw the four projected corners
+        // as a polygon rather than a screen-axis-aligned rectangle.
+        int[] hTL = gridCoordsToPanelCoords(c, p.getHitboxLeft(),  p.getHitboxTop(),    (int)p.getZ());
+        int[] hTR = gridCoordsToPanelCoords(c, p.getHitboxRight(), p.getHitboxTop(),    (int)p.getZ());
+        int[] hBR = gridCoordsToPanelCoords(c, p.getHitboxRight(), p.getHitboxBottom(), (int)p.getZ());
+        int[] hBL = gridCoordsToPanelCoords(c, p.getHitboxLeft(),  p.getHitboxBottom(), (int)p.getZ());
+        int[] hx = {hTL[0], hTR[0], hBR[0], hBL[0]};
+        int[] hy = {hTL[1], hTR[1], hBR[1], hBL[1]};
+        g2.drawPolygon(hx, hy, 4);
         
         g2.setColor(Color.black);
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;

@@ -6,14 +6,18 @@ public class Player {
     private double x;
     private double y;
     private double z;
-    private double[] hitbox; // defined as top left, bottom right
+    private double[] hitbox; // {left, top, right, bottom} offsets relative to the centered position
 
     public Player(Game game, double x, double y, double z) {
         this.game = game;
         this.x = x;
         this.y = y;
         this.z = z;
-        hitbox = new double[] {.2, .2, .8, .8};
+        // The hitbox is a square centered on the player's grid position (x, y).
+        // "top" is the smaller y and "bottom" the larger y, matching the grid's
+        // row ordering. The half-extent (0.2) is smaller than a tile (0.5) so
+        // the player fits through one-tile corridors.
+        hitbox = new double[] {-.2, -.2, .2, .2};
     }
 
     public double getX() {
@@ -34,34 +38,50 @@ public class Player {
     public void setY(double y) {
         this.y = y;
     }
-    // Offsets both x and y based on input triggers.
-    public void move(int dx, int dy, int dz) {
+
+    public void setZ(double z) {
+        this.z = z;
+    }
+
+    // Converts this frame's screen-space input into a grid-space displacement
+    // {gx, gy} without applying it. The caller moves the player one axis at a
+    // time so each axis can be collision-checked on its own.
+    public double[] step(int dx, int dy) {
         double step = speed * game.getDt();
         boolean horizontal = dx != 0 && dy == 0;
         boolean vertical = dx == 0 && dy != 0;
-        z += dz * step;
         if (horizontal) {
             // Pure horizontal screen motion => grid delta (1, -1).
             // Divide by sqrt(2) so the grid-space step length equals `step`.
             double d = dx * step / Math.sqrt(2);
-            this.x += d;
-            this.y -= d;
+            return new double[] {d, -d};
         } else if (vertical) {
             // Pure vertical screen motion => grid delta (1, 1).
             double d = dy * step / Math.sqrt(2);
-            this.x += d;
-            this.y += d;
+            return new double[] {d, d};
         } else {
-            // Diagonal input => follow a single grid line: change only x.
-            // -1 -1
+            // Diagonal input => follow a single grid line.
             if (dy == dx)
-                this.x += dx * step;
+                return new double[] {dx * step, 0};
             else
-                this.y += dy * step;
+                return new double[] {0, dy * step};
         }
     }
 
-    public double[] getHitBox() {
-        return hitbox;
+    public double getHitboxLeft() {
+        return x + hitbox[0];
+    }
+    public double getHitboxRight() {
+        return x + hitbox[2];
+    }
+    public double getHitboxTop() {
+        return y + hitbox[1];
+    }
+    public double getHitboxBottom() {
+        return y + hitbox[3];
+    }
+
+    public String toString() {
+        return String.format("%.2f, %.2f, %.2f", x, y, z);
     }
 }

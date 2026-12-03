@@ -7,13 +7,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.Arrays;
+import java.util.HashMap;
 
 public class Game {
     private ArrayList<Level> levels;
     private int curlevelI;
+    private HashMap<Integer, Tile> tileMap;
 
     private GamePanel panel;
     private Input input;
@@ -34,6 +37,15 @@ public class Game {
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0] + .5, start[1] + .5, start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
+        
+        tileMap = new HashMap<>();
+        tileMap.put(0, null);
+        tileMap.put(1, new Tile("grass", 2, 2));
+        tileMap.put(2, new Tile("dirt", 0, 0));
+        tileMap.put(3, new Tile("stone", 6, 5));
+    }
+    public HashMap<Integer, Tile> getTileMap() {
+        return tileMap;
     }
     public void setPanel(GamePanel panel) {
         this.panel = panel;
@@ -60,12 +72,105 @@ public class Game {
         dt = dtNanos / 1e9;
         prevNanos = curNanos;
         // System.out.println(input);
-        player.move(input.dx, input.dy, input.dz);
+        player.setZ(player.getZ() + input.dz * player.speed * dt);
+        double[] step = player.step(input.dx, input.dy);
+        moveAndCollide(step[0], step[1]);
         camera.setX(player.getX());
         camera.setY(player.getY());
         camera.setZ(player.getZ());
         if (panel != null) {
             panel.repaint();
+        }
+    }
+    private boolean immovable(Tile tile) {
+        if (tile == null)
+            return false;
+        return tile.name().equals("grass") || tile.name().equals("dirt") || tile.name().equals("stone");
+    }
+    // True when the cell (x, y, z) blocks the player. An empty tile (id 0 maps
+    // to null) is passable; anything off the edge of the board is treated as a
+    // wall so the player cannot walk out of the level.
+    private boolean solidAt(int x, int y, int z) {
+        Level level = getCurLevel();
+        if (x < 0 || x >= level.getXDim()
+                || y < 0 || y >= level.getYDim()
+                || z < 0 || z >= level.getZDim()) {
+            return true;
+        }
+        return immovable(tileMap.get(level.tileAt(x, y, z)));
+    }
+    // Slack used when turning hitbox edges into cell indices. An edge sitting
+    // exactly on a cell boundary (which is where a resolved collision leaves
+    // it) must not count as overlapping the cell on the far side, or the
+    // player sticks to walls it is merely touching.
+    private static final double EDGE_EPS = 1e-9;
+
+    // Index of the first cell a low edge (left/top) overlaps.
+    private static int lowCell(double edge) {
+        return (int) Math.floor(edge + EDGE_EPS);
+    }
+
+    // Index of the last cell a high edge (right/bottom) overlaps.
+    private static int highCell(double edge) {
+        return (int) Math.floor(edge - EDGE_EPS);
+    }
+
+    // Moves the player by (gx, gy) in grid space, one axis at a time. After
+    // each axis moves, only the cells its leading edge entered are checked, so
+    // we know which axis caused any overlap and which way to push back. That
+    // lets the player slide along walls and never be shoved sideways by a
+    // corner tile it was approaching from a different direction.
+    private void moveAndCollide(double gx, double gy) {
+        int z = (int) Math.floor(player.getZ());
+
+        // --- X axis ---
+        if (gx != 0) {
+            player.setX(player.getX() + gx);
+            int top = lowCell(player.getHitboxTop());
+            int bottom = highCell(player.getHitboxBottom());
+            if (gx > 0) {
+                int col = highCell(player.getHitboxRight());
+                for (int y = top; y <= bottom; y++) {
+                    if (solidAt(col, y, z)) {
+                        // Put the right edge flush against the wall's left side.
+                        player.setX(col - (player.getHitboxRight() - player.getX()));
+                        break;
+                    }
+                }
+            } else {
+                int col = lowCell(player.getHitboxLeft());
+                for (int y = top; y <= bottom; y++) {
+                    if (solidAt(col, y, z)) {
+                        // Put the left edge flush against the wall's right side.
+                        player.setX(col + 1 + (player.getX() - player.getHitboxLeft()));
+                        break;
+                    }
+                }
+            }
+        }
+
+        // --- Y axis --- (uses the x position resolved above)
+        if (gy != 0) {
+            player.setY(player.getY() + gy);
+            int left = lowCell(player.getHitboxLeft());
+            int right = highCell(player.getHitboxRight());
+            if (gy > 0) {
+                int row = highCell(player.getHitboxBottom());
+                for (int x = left; x <= right; x++) {
+                    if (solidAt(x, row, z)) {
+                        player.setY(row - (player.getHitboxBottom() - player.getY()));
+                        break;
+                    }
+                }
+            } else {
+                int row = lowCell(player.getHitboxTop());
+                for (int x = left; x <= right; x++) {
+                    if (solidAt(x, row, z)) {
+                        player.setY(row + 1 + (player.getY() - player.getHitboxTop()));
+                        break;
+                    }
+                }
+            }
         }
     }
     // private double clip(double n, double low, double high) {
