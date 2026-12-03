@@ -112,7 +112,7 @@ public class GamePanel extends JPanel {
             double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
             for (int y = y_min; y < y_max; y++) {
                 int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y-2)) - 1);
-                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y-1, bottomEdge - y-1)) + 1);
+                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y-1, bottomEdge - y)) + 1);
                 for (int x = x_min; x < x_max; x++) {
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
