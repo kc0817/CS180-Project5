@@ -105,11 +105,20 @@ public class GamePanel extends JPanel {
 
             int y_min = Math.max(0, (int)topRight[1]-1);
             int y_max = Math.min(level.getYDim(), (int)(bottomLeft[1])+1);
+            // screenX depends only on (x - y) and screenY (at fixed z) only on (x + y),
+            // so the four screen edges are lines of constant (x - y) or (x + y). The
+            // visible grid region is the parallelogram they bound. For a fixed y:
+            //   left/right edges  ->  x in [leftEdge + y,  rightEdge + y]
+            //   top/bottom edges  ->  x in [topEdge - y,   bottomEdge - y]
+            // Intersecting both pairs tightens every row to its true span, so the
+            // triangular off-screen swaths at all four edges are skipped.
+            double leftEdge  = Math.min(topLeft[0] - topLeft[1], bottomLeft[0] - bottomLeft[1]);
+            double rightEdge = Math.max(topRight[0] - topRight[1], bottomRight[0] - bottomRight[1]);
+            double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
+            double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
             for (int y = y_min; y < y_max; y++) {
-                // int x_min = Math.max(0, (int)(c.getX() - y_dif + cur_y_dif));
-                // int x_max = Math.min(level.getXDim(), (int)(c.getX() + y_dif - cur_y_dif)+1);
-                int x_min = Math.max(0, (int)(topLeft[0])-2);
-                int x_max = Math.min(level.getXDim(), (int)(bottomRight[0])+1);
+                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y-2)) - 1);
+                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y-1, bottomEdge - y-1)) + 1);
                 for (int x = x_min; x < x_max; x++) {
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
@@ -146,10 +155,13 @@ public class GamePanel extends JPanel {
         int top = (int)(getHeight()/2. - dy);
         int screenWidth = (int)(2 * dx);
         int screenHeight = (int)(2 * dy);
-        g2.drawRect(left, top, screenWidth, screenHeight);
-        g2.fillRect(0, 0, left, getHeight());
-        g2.fillRect(0, 0, getWidth(), top);
-        g2.fillRect(0, screenHeight + top, getWidth(), top);
-        g2.fillRect(screenWidth + left, 0, left, getHeight());
+        if (game.getInput().drawBlackBars) {
+            g2.fillRect(0, 0, left, getHeight());
+            g2.fillRect(0, 0, getWidth(), top);
+            g2.fillRect(0, screenHeight + top, getWidth(), top);
+            g2.fillRect(screenWidth + left, 0, left, getHeight());
+        } else {
+            g2.drawRect(left, top, screenWidth, screenHeight);
+        }
     }
 }

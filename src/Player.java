@@ -6,12 +6,14 @@ public class Player {
     private double x;
     private double y;
     private double z;
+    private double[] hitbox; // defined as top left, bottom right
 
     public Player(Game game, double x, double y, double z) {
         this.game = game;
         this.x = x;
         this.y = y;
         this.z = z;
+        hitbox = new double[] {.2, .2, .8, .8};
     }
 
     public double getX() {
@@ -33,17 +35,6 @@ public class Player {
         this.y = y;
     }
     // Offsets both x and y based on input triggers.
-    //
-    // The panel renders an isometric view where, for a fixed z, the on-screen
-    // horizontal coordinate grows with (x - y) and the on-screen vertical
-    // coordinate grows with (x + y) (see GamePanel#gridCoordsToPanelCoords).
-    // To make WASD feel screen-aligned we invert that transform:
-    //   - horizontal input (dx!=0, dy==0) moves purely sideways on screen,
-    //     which keeps (x + y) constant, i.e. a grid delta along (1, -1);
-    //   - vertical input (dx==0, dy!=0) moves purely up/down on screen,
-    //     which keeps (x - y) constant, i.e. a grid delta along (1, 1);
-    //   - diagonal input (both non-zero) travels along a single isometric grid
-    //     line, i.e. only one grid axis changes (here, x).
     public void move(int dx, int dy, int dz) {
         double step = speed * game.getDt();
         boolean horizontal = dx != 0 && dy == 0;
@@ -68,5 +59,9 @@ public class Player {
             else
                 this.y += dy * step;
         }
+    }
+
+    public double[] getHitBox() {
+        return hitbox;
     }
 }
