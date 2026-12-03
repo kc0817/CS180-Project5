@@ -33,7 +33,7 @@ public class Game {
         input = new Input();
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0] + .5, start[1] + .5, start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 5, 5, 5);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
     }
     public void setPanel(GamePanel panel) {
         this.panel = panel;
@@ -59,29 +59,18 @@ public class Game {
         }
         dt = dtNanos / 1e9;
         prevNanos = curNanos;
-        System.out.println(input);
+        // System.out.println(input);
         player.move(input.dx, input.dy, input.dz);
-        Level cur = getCurLevel();
-        if (camera.getSightX()/2 > cur.getXDim()-camera.getSightX()/2)
-            camera.setX(cur.getXDim()/2.);
-        else
-            camera.setX(clip(player.getX(), camera.getSightX()/2, cur.getXDim()-camera.getSightX()/2));
-        if (camera.getSightY()/2 > cur.getYDim()-camera.getSightY()/2)
-            camera.setY(cur.getYDim()/2.);
-        else
-            camera.setY(clip(player.getY(), camera.getSightY()/2, cur.getYDim() - camera.getSightY()/2));
-        if (camera.getSightZ()/2 > cur.getZDim()-camera.getSightZ()/2)
-            camera.setZ(cur.getZDim()/2.);
-        else
-            camera.setZ(clip(player.getZ(), camera.getSightZ()/2, cur.getZDim() - camera.getSightZ()/2));
-
+        camera.setX(player.getX());
+        camera.setY(player.getY());
+        camera.setZ(player.getZ());
         if (panel != null) {
             panel.repaint();
         }
     }
-    private double clip(double n, double low, double high) {
-        return Math.max(Math.min(n, high), low);
-    }
+    // private double clip(double n, double low, double high) {
+    //     return Math.max(Math.min(n, high), low);
+    // }
 
     public Level getCurLevel() {
         return levels.get(curlevelI);

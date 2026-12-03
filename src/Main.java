@@ -19,7 +19,7 @@ public class Main {
 
         JFrame frame = new JFrame("Game");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(800, 800);
+        frame.setSize(1200, 1000);
         frame.add(panel);
         frame.setVisible(true);
     }

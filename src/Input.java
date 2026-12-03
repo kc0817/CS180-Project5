@@ -6,6 +6,7 @@ public class Input implements KeyListener {
     public int dx;
     public int dy;
     public int dz;
+    public boolean drawBlackBars = true;
 
     // --- WASD keyboard controls -------------------------------------------
     // w/s move along the y axis (0, ±1); a/d move along the x axis (±1, 0).
@@ -37,6 +38,7 @@ public class Input implements KeyListener {
 
     @Override
     public void keyReleased(KeyEvent e) {
+        System.out.println(e.getKeyCode());
         switch (e.getKeyCode()) {
             case KeyEvent.VK_W:
                 dy = 0;
@@ -56,6 +58,12 @@ public class Input implements KeyListener {
             case KeyEvent.VK_Q:
                 dz = 0;
                 break;
+            case KeyEvent.VK_T:
+                drawBlackBars = true;
+                break;
+            case KeyEvent.VK_Y:
+                drawBlackBars = false;
+                break;
             default:
                 return; // ignore other keys
         }
@@ -63,7 +71,6 @@ public class Input implements KeyListener {
 
     @Override
     public void keyTyped(KeyEvent e) {
-        // Not used for WASD movement.
     }
 
     @Override
