@@ -131,11 +131,10 @@ public class GamePanel extends JPanel {
                     // (where something standing on it has its feet).
                     int[] panel = null;
                     
-                    if (tile.type() == Tile.TileType.PUSHABLE) {
+                    if (tile.containsType(Tile.TileType.PUSHABLE)) {
                         Pushable p = game.pushableAt(x, y, z);
 
                         panel = gridCoordsToPanelCoords(c, p.getRenderX(), p.getRenderY(), p.getRenderZ()+1);
-
                     }
                     else
                         panel = gridCoordsToPanelCoords(c, x, y, z+1);
@@ -158,17 +157,7 @@ public class GamePanel extends JPanel {
         g2.drawRect(playerIsoCoords[0]-spriteTileSize/2*drawScale, playerIsoCoords[1]-16*drawScale, s, s);
         int[] test = gridCoordsToPanelCoords(c, p.getGridX(), p.getGridY(), p.getGridZ());
         g2.fillOval(test[0]-10, test[1]-10, 20, 20);
-        // The hitbox is an axis-aligned square in grid space, which projects to
-        // a diamond in this isometric view, so draw the four projected corners
-        // as a polygon rather than a screen-axis-aligned rectangle.
-        int[] hTL = gridCoordsToPanelCoords(c, p.getHitboxLeft(),  p.getHitboxTop(),    (int)p.getZ());
-        int[] hTR = gridCoordsToPanelCoords(c, p.getHitboxRight(), p.getHitboxTop(),    (int)p.getZ());
-        int[] hBR = gridCoordsToPanelCoords(c, p.getHitboxRight(), p.getHitboxBottom(), (int)p.getZ());
-        int[] hBL = gridCoordsToPanelCoords(c, p.getHitboxLeft(),  p.getHitboxBottom(), (int)p.getZ());
-        int[] hx = {hTL[0], hTR[0], hBR[0], hBL[0]};
-        int[] hy = {hTL[1], hTR[1], hBR[1], hBL[1]};
-        g2.drawPolygon(hx, hy, 4);
-        
+
         g2.setColor(Color.black);
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
         double dy = c.getHeight() / 2 * spriteTileSize * drawScale;

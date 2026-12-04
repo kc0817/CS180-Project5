@@ -8,7 +8,9 @@ public class Main {
         int FPS = 60;
         Game game = new Game(FPS);
         SwingUtilities.invokeLater(() -> createGUI(game));
-
+        Thread debuggerThread = new Thread(new Debugger(game));
+        debuggerThread.setDaemon(true);
+        debuggerThread.start();
         while (true) {
             game.update();
         }

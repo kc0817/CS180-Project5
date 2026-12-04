@@ -22,6 +22,7 @@ public class Game {
     // used only for drawing the push animation. The level board keeps a marker at
     // each block's current cell, synced whenever the block is pushed.
     private ArrayList<Pushable> pushables;
+    private ArrayList<Climbable> climbables;
 
     private GamePanel panel;
     private Input input;
@@ -45,13 +46,16 @@ public class Game {
         
         tileMap = new HashMap<>();
         tileMap.put(0, null);
-        double[] fullHitbox = new double[] {-.5, -.5, .5, .5};
-        tileMap.put(1, new Tile("grass", 2, 2, fullHitbox, Tile.TileType.IMMOVABLE));
-        tileMap.put(2, new Tile("dirt", 0, 0, fullHitbox, Tile.TileType.IMMOVABLE));
-        tileMap.put(3, new Tile("stone", 6, 5, fullHitbox, Tile.TileType.IMMOVABLE));
-        tileMap.put(4, new Tile("log", 4, 4, new double[] {-.3, -.5, .3, .5}, Tile.TileType.IMMOVABLE));
-        tileMap.put(5, new Tile("rock", 3, 5, new double[] {-.3, -.3, .3, .3}, Tile.TileType.PUSHABLE));
+        tileMap.put(1, new Tile("grass", 2, 2, Tile.TileType.IMMOVABLE));
+        tileMap.put(2, new Tile("dirt", 9, 0, Tile.TileType.IMMOVABLE));
+        tileMap.put(3, new Tile("stone", 6, 5, Tile.TileType.IMMOVABLE));
+        tileMap.put(4, new Tile("log", 4, 4, Tile.TileType.IMMOVABLE));
+        tileMap.put(5, new Tile("rock", 3, 5, Tile.TileType.PUSHABLE));
+        Tile rampTile = new Tile("rightRamp", 12, 0, Tile.TileType.PUSHABLE);
+        rampTile.addType(Tile.TileType.CLIMBABLE);
+        tileMap.put(6, rampTile);
         initPushables();
+        initClimbables();
     }
 
     // Scans the board for PUSHABLE tiles and creates one live Pushable for each,
@@ -65,8 +69,47 @@ public class Game {
                 for (int z = 0; z < level.getZDim(); z++) {
                     int id = level.tileAt(x, y, z);
                     Tile t = tileMap.get(id);
-                    if (t != null && t.type() == Tile.TileType.PUSHABLE) {
+                    if (t != null && t.containsType(Tile.TileType.PUSHABLE)) {
                         pushables.add(new Pushable(id, x, y, z));
+                    }
+                }
+            }
+        }
+    }
+    private void initClimbables() {
+        climbables = new ArrayList<>();
+        Level level = getCurLevel();
+        for (int x = 0; x < level.getXDim(); x++) {
+            for (int y = 0; y < level.getYDim(); y++) {
+                for (int z = 0; z < level.getZDim(); z++) {
+                    int id = level.tileAt(x, y, z);
+                    Tile t = tileMap.get(id);
+                    if (t != null && t.containsType(Tile.TileType.CLIMBABLE)) {
+                        switch (tileMap.get(id).name()) {
+                            case "leftRamp":
+                                climbables.add(new Climbable(id, x, y, z, 
+                                    new boolean[] {true, false, false, false}, 
+                                    1, 0, 1));
+                                break;
+                            case "rightRamp":
+                                climbables.add(new Climbable(id, x, y, z, 
+                                    new boolean[] {false, false, true, false}, 
+                                    -1, 0, 1
+                                ));    
+                                break;
+                            case "upRamp":
+                                climbables.add(new Climbable(id, x, y, z,
+                                    new boolean[] {false, true, false, false},
+                                    0, 1, 1 
+                                ));
+                                break;
+                            case "downRamp":
+                                climbables.add(new Climbable(id, x, y, z,
+                                    new boolean[] {false, false, false, true},
+                                    0, -1, 1
+                                ));
+                                break;
+                        }
                     }
                 }
             }
@@ -91,6 +134,15 @@ public class Game {
         return dt;
     }
 
+    // Debug accessors: the live lists of pushable/climbable objects so the
+    // Debugger can inspect them.
+    public ArrayList<Pushable> getPushables() {
+        return pushables;
+    }
+    public ArrayList<Climbable> getClimbables() {
+        return climbables;
+    }
+
     public void update() {
         long curNanos = System.nanoTime();
         long dtNanos = curNanos - prevNanos;
@@ -109,6 +161,8 @@ public class Game {
         // Once the player is resting on a tile, a held direction key may start
         // the next hop, gated by tile-based collision and pushing.
         tryStartHop();
+        // If the player is now idle and nothing solid is beneath it, fall.
+        applyGravity();
 
         camera.setX(player.getX());
         camera.setY(player.getY());
@@ -141,9 +195,55 @@ public class Game {
             player.startHop(0, 0, gz);
             return;
         }
-        if (canStepInto(player.getGridX() + gx, player.getGridY() + gy, player.getGridZ())) {
+        int tx = player.getGridX() + gx;
+        int ty = player.getGridY() + gy;
+        int tz = player.getGridZ();
+        // Climbables take priority over pushing: if the tile in front is a
+        // climbable the player may enter from this side, and the tile it would
+        // teleport onto is passable, climb it (a "teleport" hop rendered as a
+        // walk-up-and-over). Otherwise fall through to the normal push/collision
+        // check, so a ramp entered from a non-canEnter side behaves like any
+        // other pushable block.
+        if (tryStartClimb(tx, ty, tz, gx, gy)) {
+            return;
+        }
+        if (canStepInto(tx, ty, tz)) {
             player.startHop(gx, gy, 0);
         }
+    }
+
+    // Attempts to climb the CLIMBABLE tile at (tx, ty, tz) that the player is
+    // entering from direction (gx, gy) (the signed unit the player pressed). The
+    // player sits at (tx-gx, ty-gy), so its position RELATIVE to the climbable is
+    // (-gx, -gy); the climb is only allowed if canEnter opens that side and the
+    // destination cell (climbable + teleport offsets) is in bounds and free of
+    // walls/blocks. On success starts the climb hop and returns true; on any
+    // failure returns false and the caller proceeds to normal push/collision.
+    private boolean tryStartClimb(int tx, int ty, int tz, int gx, int gy) {
+        Climbable c = climbableAt(tx, ty, tz);
+        if (c == null || !c.enterableFrom(-gx, -gy)) {
+            return false;
+        }
+        int dx = c.getGridX() + c.getTeleportXOff();
+        int dy = c.getGridY() + c.getTeleportYOff();
+        int dz = c.getGridZ() + c.getTeleportZOff();
+        if (!inBounds(dx, dy, dz) || isImmovable(dx, dy, dz)
+                || pushableAt(dx, dy, dz) != null) {
+            return false;
+        }
+        player.startClimb(gx, gy, c.getTeleportXOff(), c.getTeleportYOff(),
+                c.getTeleportZOff());
+        return true;
+    }
+
+    // The climbable whose logical cell is (x, y, z), or null if none.
+    private Climbable climbableAt(int x, int y, int z) {
+        for (Climbable c : climbables) {
+            if (c.getGridX() == x && c.getGridY() == y && c.getGridZ() == z) {
+                return c;
+            }
+        }
+        return null;
     }
 
     // True if the player may hop from its current cell into cell (tx, ty, tz).
@@ -177,12 +277,34 @@ public class Game {
                 } else 
                     break;
             }
-            // Accept the push: grid index + board update at once, lerp follows.
-            block.pushTo(tx+dirX, ty+dirY, tz);
-            for (Pushable p : others)
+            // Accept the push. The whole chain (the first block plus any blocks it
+            // shoves) shifts one cell along the direction. Every cell touched must
+            // be rewritten, not just the ends: when blocks of different types push
+            // one another (e.g. a rock shoving a ramp), leaving the interior cells
+            // stale swaps their tileIds on the board. So first zero every source
+            // cell, then advance each block and stamp its OWN tileId at its NEW
+            // cell. We iterate the chain near-to-far (block first, then others in
+            // scan order) so each block's destination is written after it was
+            // cleared, never clobbered by a later block's old value.
+            ArrayList<Pushable> chain = new ArrayList<>();
+            chain.add(block);
+            chain.addAll(others);
+            for (Pushable p : chain) {
+                level.set(p.getGridX(), p.getGridY(), p.getGridZ(), 0);
+            }
+            for (Pushable p : chain) {
+                int oldX = p.getGridX(), oldY = p.getGridY(), oldZ = p.getGridZ();
                 p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
-            level.set(tx, ty, tz, 0);
-            level.set(fx, fy, tz, block.getTileId());
+                level.set(p.getGridX(), p.getGridY(), p.getGridZ(), p.getTileId());
+                // A ramp is BOTH pushable and climbable and lives in both lists.
+                // When its block moves, slide the matching climbable along so the
+                // teleport entry keeps tracking the tile's actual cell. We look up
+                // the climbable by the block's OLD cell (before it shifted).
+                Climbable co = climbableAt(oldX, oldY, oldZ);
+                if (co != null) {
+                    co.setGridPosition(p.getGridX(), p.getGridY(), p.getGridZ());
+                }
+            }
             return true;
         }
         return !isImmovable(tx, ty, tz);
@@ -195,7 +317,7 @@ public class Game {
             return true;
         }
         Tile t = tileMap.get(getCurLevel().tileAt(x, y, z));
-        return t != null && t.type() == Tile.TileType.IMMOVABLE;
+        return t != null && t.containsType(Tile.TileType.IMMOVABLE);
     }
 
     // The live pushable whose logical cell is (x, y, z), or null if none.
@@ -213,6 +335,45 @@ public class Game {
         return x >= 0 && x < level.getXDim()
                 && y >= 0 && y < level.getYDim()
                 && z >= 0 && z < level.getZDim();
+    }
+
+    // True if the cell (x, y, z) can hold the player standing in the cell
+    // directly above it: it contains an IMMOVABLE tile or a live Pushable block.
+    // Empty air and out-of-bounds cells are not support.
+    private boolean isSupport(int x, int y, int z) {
+        if (!inBounds(x, y, z)) {
+            return false;
+        }
+        if (pushableAt(x, y, z) != null) {
+            return true;
+        }
+        Tile t = tileMap.get(getCurLevel().tileAt(x, y, z));
+        return t != null && t.containsType(Tile.TileType.IMMOVABLE);
+    }
+
+    // Gravity. When the player is idle and nothing solid is directly beneath it,
+    // drop it straight down the column to rest on top of the next solid block
+    // below. The player's gridZ snaps to the landing cell immediately and renderZ
+    // lerps at constant speed (Player.startFall). If no solid cell exists anywhere
+    // beneath the player, throw: the level has no floor to catch it (yet).
+    private void applyGravity() {
+        if (player.isBusy()) {
+            return;
+        }
+        int gx = player.getGridX();
+        int gy = player.getGridY();
+        for (int k = player.getGridZ() - 1; k >= 0; k--) {
+            if (isSupport(gx, gy, k)) {
+                int drop = player.getGridZ() - (k + 1);
+                if (drop > 0) {
+                    player.startFall(drop);
+                }
+                return;
+            }
+        }
+        throw new IllegalStateException(
+                "Player at column (" + gx + ", " + gy + ") fell with no solid tile "
+                        + "beneath it (gridZ=" + player.getGridZ() + ").");
     }
 
     public Level getCurLevel() {

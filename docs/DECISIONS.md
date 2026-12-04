@@ -92,7 +92,7 @@ Went wrong: It took the model 40 minutes to output a solution. It gave me logica
 
 Prompt Entry 5:
 1. I want you to change the player movement so that the player can only move along the grid lines.
-- it spent like 5 minutes reading different files. I accepted these reads because I thought that maybe it wanted more context, but then it asked to read my level1.txt file. 
+- it spent like 5 minutes reading different files. I accepted these reads because I thought that maybe it wanted more context, but then it asked to read my level1.txt file (which there is zero need for it to read)
 2. So then I reprompted: "BRO THERE IS NO NEED. JUST CHANGE THE FRICKING PLAYER.JAVA STEP FUNCTION AND CHANGE THE INPUT LISTENERS SO THAT ONLY DX OR DY CAN BE 0 AT A TIME"
 - After this, it immediately implemented the change. 
 
