@@ -7,13 +7,21 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.Arrays;
+import java.util.HashMap;
 
 public class Game {
     private ArrayList<Level> levels;
     private int curlevelI;
+    private HashMap<Integer, Tile> tileMap;
+    // Live pushable blocks, one per PUSHABLE tile on the board. Each stores its
+    // own logical grid cell (updated the instant it is pushed) plus a visual lerp
+    // used only for drawing the push animation. The level board keeps a marker at
+    // each block's current cell, synced whenever the block is pushed.
+    private ArrayList<Pushable> pushables;
 
     private GamePanel panel;
     private Input input;
@@ -32,8 +40,40 @@ public class Game {
         readLevels();
         input = new Input();
         int[] start = getCurLevel().getStart();
-        player = new Player(this, start[0] + .5, start[1] + .5, start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
+        player = new Player(this, start[0], start[1], start[2]);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
+        
+        tileMap = new HashMap<>();
+        tileMap.put(0, null);
+        double[] fullHitbox = new double[] {-.5, -.5, .5, .5};
+        tileMap.put(1, new Tile("grass", 2, 2, fullHitbox, Tile.TileType.IMMOVABLE));
+        tileMap.put(2, new Tile("dirt", 0, 0, fullHitbox, Tile.TileType.IMMOVABLE));
+        tileMap.put(3, new Tile("stone", 6, 5, fullHitbox, Tile.TileType.IMMOVABLE));
+        tileMap.put(4, new Tile("log", 4, 4, new double[] {-.3, -.5, .3, .5}, Tile.TileType.IMMOVABLE));
+        tileMap.put(5, new Tile("rock", 3, 5, new double[] {-.3, -.3, .3, .3}, Tile.TileType.PUSHABLE));
+        initPushables();
+    }
+
+    // Scans the board for PUSHABLE tiles and creates one live Pushable for each,
+    // on its cell. The board marker is left in place so rendering and future
+    // pushes stay in sync with the block's logical cell.
+    private void initPushables() {
+        pushables = new ArrayList<>();
+        Level level = getCurLevel();
+        for (int x = 0; x < level.getXDim(); x++) {
+            for (int y = 0; y < level.getYDim(); y++) {
+                for (int z = 0; z < level.getZDim(); z++) {
+                    int id = level.tileAt(x, y, z);
+                    Tile t = tileMap.get(id);
+                    if (t != null && t.type() == Tile.TileType.PUSHABLE) {
+                        pushables.add(new Pushable(id, x, y, z));
+                    }
+                }
+            }
+        }
+    }
+    public HashMap<Integer, Tile> getTileMap() {
+        return tileMap;
     }
     public void setPanel(GamePanel panel) {
         this.panel = panel;
@@ -59,8 +99,17 @@ public class Game {
         }
         dt = dtNanos / 1e9;
         prevNanos = curNanos;
-        // System.out.println(input);
-        player.move(input.dx, input.dy, input.dz);
+
+        // Advance every pushable's visual push animation.
+        for (Pushable p : pushables) {
+            p.update(dt, player.speed);
+        }
+        // Advance the player's in-progress hop (if any).
+        player.update();
+        // Once the player is resting on a tile, a held direction key may start
+        // the next hop, gated by tile-based collision and pushing.
+        tryStartHop();
+
         camera.setX(player.getX());
         camera.setY(player.getY());
         camera.setZ(player.getZ());
@@ -68,9 +117,103 @@ public class Game {
             panel.repaint();
         }
     }
-    // private double clip(double n, double low, double high) {
-    //     return Math.max(Math.min(n, high), low);
-    // }
+
+    // When the player is idle (snapped to a tile center), consult this frame's
+    // input and, if the destination tile is legal, begin a single-tile hop along
+    // exactly one axis. Priority is horizontal (x, then y) then vertical, which
+    // matches Input's guarantee that at most one axis is nonzero. Vertical hops
+    // (Q/E) change height and are always allowed (no collision on that axis).
+    private void tryStartHop() {
+        if (player.isBusy()) {
+            return;
+        }
+        int gx = 0, gy = 0, gz = 0;
+        if (input.dx != 0)
+            gx = Integer.signum(input.dx);
+        else if (input.dy != 0)
+            gy = Integer.signum(input.dy);
+        else if (input.dz != 0)
+            gz = Integer.signum(input.dz);
+        else
+            return;
+
+        if (gz != 0) {
+            player.startHop(0, 0, gz);
+            return;
+        }
+        if (canStepInto(player.getGridX() + gx, player.getGridY() + gy, player.getGridZ())) {
+            player.startHop(gx, gy, 0);
+        }
+    }
+
+    // True if the player may hop from its current cell into cell (tx, ty, tz).
+    // Side effects when the destination holds a pushable: the block's grid cell
+    // and the level board marker update IMMEDIATELY and the block starts a visual
+    // lerp, but only if the cell beyond it (continuing in the same direction) is
+    // open. A wall, the board edge, or another block behind the pushed one
+    // prevents the move (so a stuck block behaves like a wall). A single push
+    // moves exactly one block by one tile (no chain pushing).
+    private boolean canStepInto(int tx, int ty, int tz) {
+        Level level = getCurLevel();
+        if (!inBounds(tx, ty, tz)) {
+            return false;
+        }
+        Pushable block = pushableAt(tx, ty, tz);
+        if (block != null) {
+            int dirX = tx - player.getGridX();
+            int dirY = ty - player.getGridY();
+            int fx = tx + dirX;
+            int fy = ty + dirY;
+            ArrayList<Pushable> others = new ArrayList<>();
+            while (true) {
+                if (!inBounds(fx, fy, tz) || isImmovable(fx, fy, tz)) {
+                    return false;
+                }
+                Pushable o = pushableAt(fx, fy, tz);
+                if (o != null) {
+                    others.add(o);
+                    fx += dirX;
+                    fy += dirY;
+                } else 
+                    break;
+            }
+            // Accept the push: grid index + board update at once, lerp follows.
+            block.pushTo(tx+dirX, ty+dirY, tz);
+            for (Pushable p : others)
+                p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
+            level.set(tx, ty, tz, 0);
+            level.set(fx, fy, tz, block.getTileId());
+            return true;
+        }
+        return !isImmovable(tx, ty, tz);
+    }
+
+    // Whether the tile in cell (x, y, z) is an IMMOVABLE type (a wall). Cells off
+    // the board are treated as blocking so the player cannot leave the level.
+    private boolean isImmovable(int x, int y, int z) {
+        if (!inBounds(x, y, z)) {
+            return true;
+        }
+        Tile t = tileMap.get(getCurLevel().tileAt(x, y, z));
+        return t != null && t.type() == Tile.TileType.IMMOVABLE;
+    }
+
+    // The live pushable whose logical cell is (x, y, z), or null if none.
+    public Pushable pushableAt(int x, int y, int z) {
+        for (Pushable p : pushables) {
+            if (p.getGridX() == x && p.getGridY() == y && p.getGridZ() == z) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private boolean inBounds(int x, int y, int z) {
+        Level level = getCurLevel();
+        return x >= 0 && x < level.getXDim()
+                && y >= 0 && y < level.getYDim()
+                && z >= 0 && z < level.getZDim();
+    }
 
     public Level getCurLevel() {
         return levels.get(curlevelI);
