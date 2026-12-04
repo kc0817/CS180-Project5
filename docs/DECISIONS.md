@@ -88,4 +88,5 @@ Agent question: Confirming the design before I implement. Defaults: (1) pushable
 Result: the first prompt successfully refactored the collision logic, and after testing different hitboxes, I deemed it successful. So then I asked the agent to continue adding to the collision logic to implement pushing behavior. What surprised me was how specific the questions it asked me was. And everything it mentioned was like how I envisioned it, so I just agreed with it, and to try and ensure that it wouldn't go off track, I started writing a Pushable.java class to store the pushable objects in an arraylist. 
 
 Verified: test + eyes
-Went wrong: 
+Went wrong: It took the model 40 minutes to output a solution. It gave me logically working code on the first try, but it took really long. And the code wasn't perfect, because visually, when the player pushed blocks around, the block updated in a blocky manner. Before, I said that I shouldn't give a model small tasks because it's a waste of time. From this, I think that I also cannot give the model a task too large because it will also be a waste of time. 
+

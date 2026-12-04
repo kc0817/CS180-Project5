@@ -111,8 +111,8 @@ public class GamePanel extends JPanel {
             double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
             double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
             for (int y = y_min; y < y_max; y++) {
-                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y-2)) - 1);
-                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y-1, bottomEdge - y)) + 1);
+                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 1);
+                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y, bottomEdge - y)) + 1);
                 for (int x = x_min; x < x_max; x++) {
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
@@ -122,14 +122,23 @@ public class GamePanel extends JPanel {
                     }
                     Tile tile = game.getTileMap().get(code);
                     if (tile == null) {
-                        continue; // empty cell, nothing to draw
+                        continue; // empty cell, nothing to draw OR the tile will be drawn in a separate loop to create smooth pushing visuals
                     }
                     // Spritesheet bounding box: {left, top, right, bottom} in pixels.
                     int[] sheet = getTileSpritesheetLoc(tile.spritesheetX(), tile.spritesheetY());
                     // Panel anchor: the top corner of the block's top face. Block z
                     // fills heights [z, z+1], so its top face sits at height z+1
                     // (where something standing on it has its feet).
-                    int[] panel = gridCoordsToPanelCoords(c, x, y, z + 1);
+                    int[] panel = null;
+                    
+                    if (tile.type() == Tile.TileType.PUSHABLE) {
+                        Pushable p = game.pushableAt(x, y, z);
+
+                        panel = gridCoordsToPanelCoords(c, p.getRenderX(), p.getRenderY(), p.getRenderZ()+1);
+
+                    }
+                    else
+                        panel = gridCoordsToPanelCoords(c, x, y, z+1);
                     int panelX = panel[0] - spriteTileSize * drawScale / 2;
                     // The sprite has transparent rows above the top face's corner.
                     int panelY = panel[1] - spriteTopPadding * drawScale;
@@ -146,8 +155,8 @@ public class GamePanel extends JPanel {
         int[] playerIsoCoords = gridCoordsToPanelCoords(c, p.getX(), p.getY(), (int)p.getZ());
         g2.setColor(Color.black);
         int s = spriteTileSize * drawScale;
-        g2.drawRect(playerIsoCoords[0]-s/2, playerIsoCoords[1]-s/2, s, s);
-        int[] test = gridCoordsToPanelCoords(c, (int)p.getX(), (int)p.getY(), (int)p.getZ());
+        g2.drawRect(playerIsoCoords[0]-spriteTileSize/2*drawScale, playerIsoCoords[1]-16*drawScale, s, s);
+        int[] test = gridCoordsToPanelCoords(c, p.getGridX(), p.getGridY(), p.getGridZ());
         g2.fillOval(test[0]-10, test[1]-10, 20, 20);
         // The hitbox is an axis-aligned square in grid space, which projects to
         // a diamond in this isometric view, so draw the four projected corners

@@ -1,42 +1,46 @@
 package src;
 
 /**
- * A movable pushable block (e.g. a log) living at a continuous world position
- * rather than an integer cell, so it can straddle up to four grid cells at once
- * while it is being pushed.
+ * A pushable block (e.g. a rock) that lives on a single integer grid cell.
  *
- * <p>The position is stored as an "owner cell" plus a fractional offset of the
- * block's center from that cell's center:
- * <pre>center = grid + 0.5 + off,   with off kept in [-0.5, 0.5)</pre>
- * Keeping the offset in that range guarantees the owner cell is exactly the
- * integer cell that contains the center (grid = floor(center)). When a push
- * moves the center across a cell boundary, {@link #setCenterX} (and the Y/Z
- * twins) carry the integer part into the grid fields, so the owner cell updates
- * automatically and Game can sync the level board to match.
+ * <p>The block's logical position is its cell ({@code gridX/gridY/gridZ}); that
+ * is what the level board and collision logic use, and it updates the instant
+ * the block is pushed. When a push happens we also record the cell it moved
+ * {@code from} and a lerp progress {@code t}, so the renderer can slide the
+ * sprite from the old cell to the new one (getRenderX/Y/Z). The logical cell is
+ * therefore always correct for gameplay while the visual position trails behind
+ * during the short push animation.
  */
 public class Pushable {
-    // The tile-map id of this block's tile (e.g. 4 for the rock), used to look
-    // up its hitbox offsets when computing its world-space collision rectangle.
+    // Tile-map id (e.g. 5 for the rock), used to look up the sprite for drawing.
     private final int tileId;
-    private int gridX, gridY, gridZ;
-    private double xOff, yOff, zOff;
 
-    public Pushable(int tileId, int gridX, int gridY, int gridZ, double xOff, double yOff, double zOff) {
+    // Logical cell the block currently occupies. Immediately reflects a push.
+    private int gridX, gridY, gridZ;
+
+    // Visual lerp state: render position slides from (fromX,fromY,fromZ) toward
+    // the current grid cell as t goes 0 -> 1, then lerping flips off.
+    private boolean lerping;
+    private int fromX, fromY, fromZ;
+    private double t;
+
+    public Pushable(int tileId, int gridX, int gridY, int gridZ) {
         this.tileId = tileId;
         this.gridX = gridX;
         this.gridY = gridY;
         this.gridZ = gridZ;
-        this.xOff = xOff;
-        this.yOff = yOff;
-        this.zOff = zOff;
+        this.fromX = gridX;
+        this.fromY = gridY;
+        this.fromZ = gridZ;
+        this.lerping = false;
+        this.t = 0;
     }
 
-    // --- Tile-map id of this block ---
     public int getTileId() {
         return tileId;
     }
 
-    // --- Owner cell (the integer cell containing the center) ---
+    // --- Logical cell (collision truth) ---
     public int getGridX() {
         return gridX;
     }
@@ -47,53 +51,65 @@ public class Pushable {
         return gridZ;
     }
 
-    // --- Raw offsets from the owner cell's center ---
-    public double getXOff() {
-        return xOff;
-    }
-    public double getYOff() {
-        return yOff;
-    }
-    public double getZOff() {
-        return zOff;
+    public boolean isLerping() {
+        return lerping;
     }
 
-    // --- Continuous world-space center ---
-    public double getCenterX() {
-        return gridX + 0.5 + xOff;
-    }
-    public double getCenterY() {
-        return gridY + 0.5 + yOff;
-    }
-    public double getCenterZ() {
-        return gridZ + 0.5 + zOff;
-    }
-
-    // --- Setters that renormalize the owner cell from a continuous center ---
-
-    public void setCenterX(double cx) {
-        gridX = (int) Math.floor(cx);
-        xOff = cx - 0.5 - gridX;
-    }
-    public void setCenterY(double cy) {
-        gridY = (int) Math.floor(cy);
-        yOff = cy - 0.5 - gridY;
-    }
-    public void setCenterZ(double cz) {
-        gridZ = (int) Math.floor(cz);
-        zOff = cz - 0.5 - gridZ;
+    /**
+     * Moves the block's logical cell to (nx, ny, nz) immediately and begins a
+     * visual lerp from its previous cell to the new one. Call this when a push
+     * is accepted (Game has already validated the destination and synced the
+     * level board).
+     */
+    public void pushTo(int nx, int ny, int nz) {
+        fromX = gridX;
+        fromY = gridY;
+        fromZ = gridZ;
+        gridX = nx;
+        gridY = ny;
+        gridZ = nz;
+        t = 0;
+        lerping = true;
     }
 
-    /** Translates the block's center by (dx, dy, dz), updating the owner cell. */
-    public void moveBy(double dx, double dy, double dz) {
-        setCenterX(getCenterX() + dx);
-        setCenterY(getCenterY() + dy);
-        setCenterZ(getCenterZ() + dz);
+    /**
+     * Advances the push animation by {@code dt} seconds at {@code tilesPerSecond}
+     * (pass the same speed the player hops at, so block and player stay in
+     * lockstep). Once t reaches 1 the lerp ends and the render position equals
+     * the logical cell center.
+     */
+    public void update(double dt, double tilesPerSecond) {
+        if (!lerping) {
+            return;
+        }
+        t += dt / (1.0 / tilesPerSecond);
+        if (t >= 1.0) {
+            t = 1.0;
+            lerping = false;
+        }
+    }
+
+    // --- Continuous visual position for rendering ---
+    // These are in the SAME integer grid space tiles are anchored to (see
+    // GamePanel: tiles draw at the integer cell coord, not the cell center), so
+    // a resting pushable lines up exactly with an immovable tile in the same
+    // cell. At t=1 each returns the plain integer grid coordinate. The height is
+    // the block's cell z; add the tile top-face offset in the draw call, as for
+    // normal tiles.
+    public double getRenderX() {
+        return fromX + (gridX - fromX) * t;
+    }
+    public double getRenderY() {
+        return fromY + (gridY - fromY) * t;
+    }
+    public double getRenderZ() {
+        return fromZ + (gridZ - fromZ) * t;
     }
 
     @Override
     public String toString() {
-        return String.format("Pushable(%.2f, %.2f, %.2f)",
-                getCenterX(), getCenterY(), getCenterZ());
+        return String.format("Pushable(grid=(%d, %d, %d) render=(%.2f, %.2f, %.2f)%s)",
+                gridX, gridY, gridZ, getRenderX(), getRenderY(), getRenderZ(),
+                lerping ? " lerping" : "");
     }
 }
