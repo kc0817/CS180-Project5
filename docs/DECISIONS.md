@@ -90,3 +90,21 @@ Result: the first prompt successfully refactored the collision logic, and after 
 Verified: test + eyes
 Went wrong: It took the model 40 minutes to output a solution. It gave me logically working code on the first try, but it took really long. And the code wasn't perfect, because visually, when the player pushed blocks around, the block updated in a blocky manner. Before, I said that I shouldn't give a model small tasks because it's a waste of time. From this, I think that I also cannot give the model a task too large because it will also be a waste of time. 
 
+Prompt Entry 5:
+1. I want you to change the player movement so that the player can only move along the grid lines.
+- it spent like 5 minutes reading different files. I accepted these reads because I thought that maybe it wanted more context, but then it asked to read my level1.txt file. 
+2. So then I reprompted: "BRO THERE IS NO NEED. JUST CHANGE THE FRICKING PLAYER.JAVA STEP FUNCTION AND CHANGE THE INPUT LISTENERS SO THAT ONLY DX OR DY CAN BE 0 AT A TIME"
+- After this, it immediately implemented the change. 
+
+3. Then, because it already had context of the player movement refactor, I thought it would be easier to just implement another movement change in the same task, so I prompted: ok, now can you change the player movement so that the player can only exist at the center of a tile? essentially, i want you to refactor the player so that its x y and z are ints. but while the user is holding down a movement key, the player should lerp between one tile and the next. when the user releases, the player should finish the lerp so that visually, it ends centered on a tile again. you do NOT need to worry about modifying how the player is drawn; i will handle that. you should just modify how the players coordinates are stored. ANY QUESTIONS???
+- Then it asked me what to do with the currently existing collision logic, because changing the player movement would break it and cause syntax errors. I said that to ignore it completely and I would deal with it later. 
+
+3. Then I prompted: ok now i want you to change Game.java so that collisions work as such:
+if a player tries to move into a grid spot with an immovable tile, the playuer should just not move. if the player tries to move into a grid spot with a pushable tile, the pushable tille's grid indice should immediately update, BUT visually the pushable tile should also lerp so that it gives the illusion that the player is pushing the tile. you should store the lerp data for the pushable tile while it is lerping int eh Pushable class. you should modify the pushable class so it only contains what is necessary for this logic. and you should keep the arraylist structure to store all the pushables. ANY QUESTIONS?
+- Then it asked how the collision checks and player movements should be tied together, to which I responded that whenever the dx or dy inputs from Input.java are nonzero, you should check fi the player can start a new movement lerp. If so, then you should check if the player would collide into an immovable object or not, or if it's pushing something that would collide into an immovable object. if not, perform the movement. 
+- Then, while reviewing one of the diffs for Tile.java I saw a bug in the getter functions for the render coordinates, so I asked the model about it (because I was unsure if it was actually a bug). The model confirmed the bug and fixed it. 
+
+Result:
+Once the model finished, I tested it and saw that everything worked except the visual rendering of block pushing. The block was sharply moving from indice to indice, and wasn't lerping. I realized that the model forgot to udpate the paintComponent function to render PUSHABLE tiles differently, so I just implemented it myself (then it worked).
+
+Went wrong: nothing really went wrong here. I think I broke up the chunks into manageable sizes, and I was more specific on the implementation plan than my previous prompting attemps, so the model had to do less thinking, and responded relatively quickly. 

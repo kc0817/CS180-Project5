@@ -164,12 +164,23 @@ public class Game {
             int dirY = ty - player.getGridY();
             int fx = tx + dirX;
             int fy = ty + dirY;
-            if (!inBounds(fx, fy, tz) || isImmovable(fx, fy, tz)
-                    || pushableAt(fx, fy, tz) != null) {
-                return false;
+            ArrayList<Pushable> others = new ArrayList<>();
+            while (true) {
+                if (!inBounds(fx, fy, tz) || isImmovable(fx, fy, tz)) {
+                    return false;
+                }
+                Pushable o = pushableAt(fx, fy, tz);
+                if (o != null) {
+                    others.add(o);
+                    fx += dirX;
+                    fy += dirY;
+                } else 
+                    break;
             }
             // Accept the push: grid index + board update at once, lerp follows.
-            block.pushTo(fx, fy, tz);
+            block.pushTo(tx+dirX, ty+dirY, tz);
+            for (Pushable p : others)
+                p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
             level.set(tx, ty, tz, 0);
             level.set(fx, fy, tz, block.getTileId());
             return true;
