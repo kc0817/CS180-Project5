@@ -17,6 +17,20 @@ public class Level {
     public int[] getEnd() {
         return end;
     }
+    public int get(int x, int y, int z) {
+        if (x < 0 || x >= board.length
+            || y < 0 || y >= board[0].length
+            || z < 0 || z >= board[0][0].length)
+            throw new IllegalArgumentException("coordinates out of range of board: " + x + ", " + y + ", " + z + ", with dimensions: " + getXDim() + ", " + getYDim() + ", " + getZDim());
+        return board[x][y][z];
+    }
+    public void set(int x, int y, int z, int tile) {
+        if (x < 0 || x >= board.length
+            || y < 0 || y >= board[0].length
+            || z < 0 || z >= board[0][0].length)
+            throw new IllegalArgumentException("coordinates out of range of board: " + x + ", " + y + ", " + z + ", with dimensions: " + getXDim() + ", " + getYDim() + ", " + getZDim());
+        board[x][y][z] = tile;
+    }
 
     public int getXDim() {
         return board.length;
@@ -29,8 +43,8 @@ public class Level {
     }
     public int tileAt(int x, int y, int z) {
         if (x < 0 || x >= board.length
-                || y < 0 || y >= board[0].length
-                || z < 0 || z >= board[0][0].length)
+            || y < 0 || y >= board[0].length
+            || z < 0 || z >= board[0][0].length)
             throw new IllegalArgumentException("coordinates out of range of board: " + x + ", " + y + ", " + z + ", with dimensions: " + getXDim() + ", " + getYDim() + ", " + getZDim());
         return board[x][y][z];
     }

@@ -75,3 +75,17 @@ Result: after the first propmt, the model correctly implemented the movement if 
 
 Verified by: test + eyes
 Went wrong: I learned that I should only prompt the model for bigger, tasks, not miscellaneous items like this because it's just not time effective.
+
+Prompt Entry 4:
+1. Currently i just refactored the Tile record to take in a hitbox. but the collision handling in moveAndCollide don't account for the hitbox of each tile. can you refactor moveAndCollide so it takes into account each tiles hitbox? IF YOU HAVE ANY QUESTIONS PELASE ASK
+
+2. great. can you now modify the moveAndCollide function again so that when a player runs into a pushable block, the player actualy pushes the block? when teh player is pushing the block you should scale the player movement by pushSlowdownScale. also, when the center of a block's hitbox get's pushed toa  new grid indice, you should update the level map accordingly using the set function in Level.java. and i don't know if you need to add extra code to account for this, but remember that pushable blocks can exist in 4 grid tiles at once.
+
+Agent question: Confirming the design before I implement. Defaults: (1) pushable blocks tracked in a separate live list (continuous position); board cell updated to floor(center) via Level.set when the center crosses into a new cell. (2) Pushing only in the X/Y grid axes, on the block's own z-plane. (3) If a pushed block can't move because it hits an immovable tile, the board edge, or another block, the player stops as if it were a wall (no slowdown applied). Please flag anything you want different, or pick 'Use these defaults'.
+
+3. yes you should use these defaults. the live list should hold objects of type Pushable (a new class I just created). you should finish the implementation of Pushable as well.
+
+Result: the first prompt successfully refactored the collision logic, and after testing different hitboxes, I deemed it successful. So then I asked the agent to continue adding to the collision logic to implement pushing behavior. What surprised me was how specific the questions it asked me was. And everything it mentioned was like how I envisioned it, so I just agreed with it, and to try and ensure that it wouldn't go off track, I started writing a Pushable.java class to store the pushable objects in an arraylist. 
+
+Verified: test + eyes
+Went wrong: 
