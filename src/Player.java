@@ -1,8 +1,24 @@
 package src;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 
 public class Player {
+
+    public enum State {
+        IDLE_W,
+        IDLE_N,
+        IDLE_E,
+        IDLE_S,
+        WALK_W,
+        WALK_N,
+        WALK_E,
+        WALK_S
+    }
+    private State state;
+    private int frameNum;
+    private HashMap<State, Integer> numAnimationFramesMap;
+
     private Game game;
     // Now interpreted as tiles per second: the player crosses one tile in
     // 1/speed seconds, so a single lerp (tile -> adjacent tile) takes that long.
@@ -31,13 +47,33 @@ public class Player {
     // old single-hop timing) and duration length/speed seconds. segT is progress
     // within the current segment; when it passes 1 we carry the overflow into the
     // next segment, and past the last waypoint we commit and stop.
+    //
+    // For a move toward -x or -y the LOGICAL commit is DEFERRED: gridX/Y/Z stay at
+    // the source cell until the slide finishes (commit), instead of snapping to the
+    // destination up front. This is the player's half of the "never share a cell"
+    // rule with a pushed block (see Pushable): a -x/-y push slides the block toward
+    // the cell the player is leaving, so both hold their source cells until the
+    // chain commits together. deferred tracks that pending logical commit.
     private boolean moving;
+    private boolean deferred;
     private double[][] path;     // path[i] = {gpX, gpY, gpZ}
     private double[] durations;  // durations[i] = seconds for segment i
     private int seg;
     private double segT;
 
+    private double timeSinceLastFrameUpdate;
+
     public Player(Game game, int gridX, int gridY, int gridZ) {
+        state = State.IDLE_N;
+        numAnimationFramesMap = new HashMap<>();
+        numAnimationFramesMap.put(State.IDLE_W, 24);
+        numAnimationFramesMap.put(State.IDLE_N, 24);
+        numAnimationFramesMap.put(State.IDLE_E, 24);
+        numAnimationFramesMap.put(State.IDLE_S, 24);
+        numAnimationFramesMap.put(State.WALK_W, 11);
+        numAnimationFramesMap.put(State.WALK_N, 11);
+        numAnimationFramesMap.put(State.WALK_E, 11);
+        numAnimationFramesMap.put(State.WALK_S, 11);
         this.game = game;
         this.gridX = gridX;
         this.gridY = gridY;
@@ -72,6 +108,15 @@ public class Player {
             segT = durations[seg] > 0 ? over / durations[seg] : 1.0;
         }
         applyRender();
+
+        updateAnimationState();
+    }
+    private void updateAnimationState() {
+        timeSinceLastFrameUpdate += game.getDt();
+        if (timeSinceLastFrameUpdate > GamePanel.ANIMATION_DT) {
+            timeSinceLastFrameUpdate -= GamePanel.ANIMATION_DT;
+            frameNum = (frameNum + 1) % numAnimationFramesMap.get(state);
+        }
     }
 
     // True while the player is mid-move (its render position is between tiles, or
@@ -83,14 +128,20 @@ public class Player {
     // Begins a hop along exactly ONE axis by a signed unit (ax, ay, az). Game
     // calls this only when the player is idle and the destination tile is legal
     // (collision and any push are already resolved).
+    //
+    // A horizontal move toward -x or -y is DEFERRED: the player's logical cell
+    // stays at the source until the slide ends (see beginPath/commit), matching the
+    // deferred block push so the player never shares a cell with a block sliding
+    // into the cell it is leaving. +x/+y hops and vertical hops commit up front.
     public void startHop(int ax, int ay, int az) {
         if (moving) {
             return; // already moving; Game only calls this when idle
         }
+        boolean defer = az == 0 && (ax < 0 || ay < 0);
         beginPath(new double[][] {
             {gridX, gridY, gridZ},
             {gridX + ax, gridY + ay, gridZ + az},
-        });
+        }, defer);
     }
 
     // Begins a vertical fall of dropTiles cells straight down (negative z). The
@@ -104,7 +155,7 @@ public class Player {
         beginPath(new double[][] {
             {gridX, gridY, gridZ},
             {gridX, gridY, gridZ - dropTiles},
-        });
+        }, false);
     }
 
     /**
@@ -137,20 +188,27 @@ public class Player {
             {px + halfX, py + halfY, pz},
             {px + halfX + tx, py + halfY + ty, pz + tz},
             {px + 2 * halfX + tx, py + 2 * halfY + ty, pz + tz},
-        });
+        }, false);
     }
 
-    // Installs a polyline of waypoints (in grid-center space), sets the logical grid
-    // cell to the final waypoint (so collision/gravity/rendering immediately see the
-    // destination), computes each segment's duration, and begins walking the path.
-    private void beginPath(double[][] wp) {
+    // Installs a polyline of waypoints (in grid-center space), computes each
+    // segment's duration, and begins walking the path. When NOT deferred it also
+    // snaps the logical grid to the final waypoint up front (collision/gravity/
+    // rendering immediately see the destination). When deferred (a -x/-y hop) the
+    // logical grid is left at the SOURCE; commit() finalizes it to the destination
+    // once the slide ends, so the player and a block sliding into its old cell
+    // never occupy the same cell mid-move. The render path always ends at the
+    // destination, so the player still visually walks there either way.
+    private void beginPath(double[][] wp, boolean defer) {
         path = wp;
-        // The final waypoint is always an integer cell (a tile center). Snap the
-        // logical grid to it up front, exactly as the old beginHop did.
+        deferred = defer;
         double[] last = wp[wp.length - 1];
-        gridX = (int) Math.round(last[0]);
-        gridY = (int) Math.round(last[1]);
-        gridZ = (int) Math.round(last[2]);
+        if (!defer) {
+            // The final waypoint is always an integer cell (a tile center).
+            gridX = (int) Math.round(last[0]);
+            gridY = (int) Math.round(last[1]);
+            gridZ = (int) Math.round(last[2]);
+        }
 
         durations = new double[wp.length - 1];
         for (int i = 0; i < durations.length; i++) {
@@ -183,8 +241,17 @@ public class Player {
     }
 
     // Ends the current move: snap the render position exactly onto the destination
-    // tile center and clear the moving flag.
+    // tile center and clear the moving flag. For a DEFERRED move the logical grid
+    // was still sitting at the source, so commit it to the destination now (the
+    // last waypoint), in lockstep with the block chain Game commits this same frame.
     private void commit() {
+        if (deferred) {
+            double[] last = path[path.length - 1];
+            gridX = (int) Math.round(last[0]);
+            gridY = (int) Math.round(last[1]);
+            gridZ = (int) Math.round(last[2]);
+            deferred = false;
+        }
         moving = false;
         seg = 0;
         segT = 0;

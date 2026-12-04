@@ -12,6 +12,7 @@ import java.awt.Color;
  * The main drawing surface for the game.
  */
 public class GamePanel extends JPanel {
+    public static final double ANIMATION_DT = 1/8.; // 8 fps
     public final int spriteTileSize = 32; // before draw scaling
     public final int drawScale = 4;
     public final int y_buffer = 10; // after draw scaling
@@ -151,12 +152,25 @@ public class GamePanel extends JPanel {
 
         Graphics2D g2 = (Graphics2D)g;
         Player p = game.getPlayer();
-        int[] playerIsoCoords = gridCoordsToPanelCoords(c, p.getX(), p.getY(), (int)p.getZ());
+        // Draw the player's footprint as the isometric unit-square it occupies at
+        // its current height. The four base corners of the tile (rx,ry)-(rx+1,ry+1)
+        // where rx/ry are the continuous tile-corner coords (render center - 0.5),
+        // projected through the same iso transform as tiles at height renderZ, form
+        // the parallelogram (a diamond in screen space). Using renderX/Y/Z instead
+        // of the snapped grid cell makes it slide smoothly during hops and climbs.
+        double rx = p.getX() - 0.5;
+        double ry = p.getY() - 0.5;
+        double rz = p.getZ();
+        int[] c0 = gridCoordsToPanelCoords(c, rx,     ry,     rz);
+        int[] c1 = gridCoordsToPanelCoords(c, rx + 1, ry,     rz);
+        int[] c2 = gridCoordsToPanelCoords(c, rx + 1, ry + 1, rz);
+        int[] c3 = gridCoordsToPanelCoords(c, rx,     ry + 1, rz);
+        int[] px = {c0[0], c1[0], c2[0], c3[0]};
+        int[] py = {c0[1], c1[1], c2[1], c3[1]};
+        g2.setColor(new Color(0, 0, 0, 90));
+        g2.fillPolygon(px, py, 4);
         g2.setColor(Color.black);
-        int s = spriteTileSize * drawScale;
-        g2.drawRect(playerIsoCoords[0]-spriteTileSize/2*drawScale, playerIsoCoords[1]-16*drawScale, s, s);
-        int[] test = gridCoordsToPanelCoords(c, p.getGridX(), p.getGridY(), p.getGridZ());
-        g2.fillOval(test[0]-10, test[1]-10, 20, 20);
+        g2.drawPolygon(px, py, 4);
 
         g2.setColor(Color.black);
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;

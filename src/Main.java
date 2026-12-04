@@ -11,9 +11,7 @@ public class Main {
         Thread debuggerThread = new Thread(new Debugger(game));
         debuggerThread.setDaemon(true);
         debuggerThread.start();
-        while (true) {
-            game.update();
-        }
+        game.run();
     }
     public static void createGUI(Game game) {
         GamePanel panel = new GamePanel(game);

@@ -23,6 +23,14 @@ public class Game {
     // each block's current cell, synced whenever the block is pushed.
     private ArrayList<Pushable> pushables;
     private ArrayList<Climbable> climbables;
+    // A push toward -x or -y is DEFERRED so the block never shares a cell with the
+    // player (the block slides toward the cell the player is leaving, while the
+    // player's own -x/-y hop is likewise deferred at its source). We hold the chain
+    // of blocks mid-slide here and commit them all — logical cell, level board, and
+    // climbable twins together — the instant the player lands, so the whole push
+    // resolves as one atomic step. Null when no deferred push is in flight (at most
+    // one at a time, since Game only starts a move when the player is idle).
+    private ArrayList<Pushable> pendingDeferredChain;
 
     private GamePanel panel;
     private Input input;
@@ -121,6 +129,9 @@ public class Game {
     public void setPanel(GamePanel panel) {
         this.panel = panel;
     }
+    public GamePanel getPanel() {
+        return panel;
+    }
     public Input getInput() {
         return input;
     }
@@ -133,7 +144,6 @@ public class Game {
     public double getDt() {
         return dt;
     }
-
     // Debug accessors: the live lists of pushable/climbable objects so the
     // Debugger can inspect them.
     public ArrayList<Pushable> getPushables() {
@@ -143,7 +153,12 @@ public class Game {
         return climbables;
     }
 
-    public void update() {
+    public void run() {
+        while (true) {
+            update();
+        }
+    }
+    private void update() {
         long curNanos = System.nanoTime();
         long dtNanos = curNanos - prevNanos;
         if (dtNanos < desiredDtNanos) {
@@ -158,6 +173,12 @@ public class Game {
         }
         // Advance the player's in-progress hop (if any).
         player.update();
+        // If a deferred (-x/-y) push was sliding the player here and it has now
+        // landed, commit that whole block chain in one atomic step (logical cells,
+        // board, climbables) before we read any positions again below.
+        if (pendingDeferredChain != null && !player.isBusy()) {
+            commitDeferredChain();
+        }
         // Once the player is resting on a tile, a held direction key may start
         // the next hop, gated by tile-based collision and pushing.
         tryStartHop();
@@ -199,11 +220,11 @@ public class Game {
         int ty = player.getGridY() + gy;
         int tz = player.getGridZ();
         // Climbables take priority over pushing: if the tile in front is a
-        // climbable the player may enter from this side, and the tile it would
-        // teleport onto is passable, climb it (a "teleport" hop rendered as a
-        // walk-up-and-over). Otherwise fall through to the normal push/collision
-        // check, so a ramp entered from a non-canEnter side behaves like any
-        // other pushable block.
+        // climbable the player may climb (or descend) through it and the tile it
+        // would teleport onto is passable, perform that teleport (rendered as the
+        // walk-up-and-over / walk-down-and-back lerp). Otherwise fall through to
+        // the normal push/collision check, so a ramp entered from a non-climbable
+        // side behaves like any other pushable block.
         if (tryStartClimb(tx, ty, tz, gx, gy)) {
             return;
         }
@@ -212,27 +233,88 @@ public class Game {
         }
     }
 
-    // Attempts to climb the CLIMBABLE tile at (tx, ty, tz) that the player is
-    // entering from direction (gx, gy) (the signed unit the player pressed). The
-    // player sits at (tx-gx, ty-gy), so its position RELATIVE to the climbable is
-    // (-gx, -gy); the climb is only allowed if canEnter opens that side and the
-    // destination cell (climbable + teleport offsets) is in bounds and free of
-    // walls/blocks. On success starts the climb hop and returns true; on any
-    // failure returns false and the caller proceeds to normal push/collision.
+    // Attempts a climb through a CLIMBABLE tile in the cell the player is moving
+    // into at (tx, ty, tz) from direction (gx, gy) (the signed unit pressed).
+    //
+    // ASCEND — the climbable is IN the target cell. The player sits at
+    // (tx-gx, ty-gy), so its side RELATIVE to the climbable is (-gx, -gy); the
+    // climb is allowed when canEnter opens that side, teleporting by the tile's
+    // (+offsets) up to (climbable + offsets).
+    //
+    // DESCEND — the player is standing on a ramp's TOP, i.e. one cell above the
+    // climbable (raised by its teleport z), so the climbable is NOT in the target
+    // cell. It is the climbable whose ascent would have landed exactly where the
+    // player now stands (climbableCell + offsets == playerCell). Pressing toward
+    // that column reverses the climb: teleport by the NEGATED offsets, lerping the
+    // player back down the way it came up. Gated on the same canEnter side the
+    // ascent used, so descent is the precise mirror of a legal ascent.
+    //
+    // Either branch succeeds only if its destination cell is in bounds and free of
+    // walls/blocks. Returns true if a climb/descend started; false otherwise so the
+    // caller proceeds to normal push/collision.
     private boolean tryStartClimb(int tx, int ty, int tz, int gx, int gy) {
-        Climbable c = climbableAt(tx, ty, tz);
-        if (c == null || !c.enterableFrom(-gx, -gy)) {
-            return false;
+        // Ascend: climbable occupies the cell directly in front of the player.
+        Climbable up = climbableAt(tx, ty, tz);
+        if (up != null && up.enterableFrom(-gx, -gy)
+                && startClimbIfOpen(up, gx, gy,
+                        up.getTeleportXOff(), up.getTeleportYOff(), up.getTeleportZOff())) {
+            return true;
         }
-        int dx = c.getGridX() + c.getTeleportXOff();
-        int dy = c.getGridY() + c.getTeleportYOff();
-        int dz = c.getGridZ() + c.getTeleportZOff();
+        // Descend: climbable is below the target column; the player rests on its
+        // ascent-destination and is stepping back toward it.
+        Climbable down = climbableAscendedFrom(tx, ty);
+        if (down != null && down.enterableFrom(-down.getTeleportXOff(), -down.getTeleportYOff())
+                && startClimbIfOpen(down, gx, gy,
+                        -down.getTeleportXOff(), -down.getTeleportYOff(), -down.getTeleportZOff())) {
+            return true;
+        }
+        return false;
+    }
+
+    // The climbable whose ascent would place the player at the player's CURRENT
+    // cell, given the player is pressing toward column (tx, ty). Matches a
+    // climbable occupying that column whose cell + teleport offsets equals the
+    // player's grid cell (so the player is standing on its top, able to climb down).
+    // Returns null if none.
+    private Climbable climbableAscendedFrom(int tx, int ty) {
+        int px = player.getGridX();
+        int py = player.getGridY();
+        int pz = player.getGridZ();
+        for (Climbable c : climbables) {
+            if (c.getGridX() == tx && c.getGridY() == ty
+                    && c.getGridX() + c.getTeleportXOff() == px
+                    && c.getGridY() + c.getTeleportYOff() == py
+                    && c.getGridZ() + c.getTeleportZOff() == pz) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    // Begins a climb path (see Player.startClimb) with entry direction (gx, gy) and
+    // signed teleport offsets (ox, oy, oz), but only if the cell the player will
+    // actually LAND on is in bounds and free of walls/blocks. Returns true if the
+    // climb started.
+    //
+    // The landing cell is derived from the SAME endpoint formula Player.startClimb
+    // walks to — player's current cell plus (gx + ox, gy + oy, oz) — so the check
+    // stays correct for both directions:
+    //   * ASCENT: the player starts beside the climbable at its base, so the
+    //     endpoint equals climbableCell + (ox, oy, oz) (the top), as before.
+    //   * DESCENT: the player starts on the climbable's top and ox/oy/oz are the
+    //     NEGATED offsets, so the endpoint lands back on the side cell at the
+    //     climbable's BASE height. Validating against climbableCell + offsets here
+    //     would wrongly test a cell one level too low (often out of bounds), which
+    //     is why descent used to be silently rejected.
+    private boolean startClimbIfOpen(Climbable c, int gx, int gy, int ox, int oy, int oz) {
+        int dx = player.getGridX() + gx + ox;
+        int dy = player.getGridY() + gy + oy;
+        int dz = player.getGridZ() + oz;
         if (!inBounds(dx, dy, dz) || isImmovable(dx, dy, dz)
                 || pushableAt(dx, dy, dz) != null) {
             return false;
         }
-        player.startClimb(gx, gy, c.getTeleportXOff(), c.getTeleportYOff(),
-                c.getTeleportZOff());
+        player.startClimb(gx, gy, ox, oy, oz);
         return true;
     }
 
@@ -278,36 +360,68 @@ public class Game {
                     break;
             }
             // Accept the push. The whole chain (the first block plus any blocks it
-            // shoves) shifts one cell along the direction. Every cell touched must
-            // be rewritten, not just the ends: when blocks of different types push
-            // one another (e.g. a rock shoving a ramp), leaving the interior cells
-            // stale swaps their tileIds on the board. So first zero every source
-            // cell, then advance each block and stamp its OWN tileId at its NEW
-            // cell. We iterate the chain near-to-far (block first, then others in
-            // scan order) so each block's destination is written after it was
-            // cleared, never clobbered by a later block's old value.
+            // shoves) shifts one cell along the direction. Whether it commits now
+            // or later depends on the direction (see pendingDeferredChain):
+            //   • +x / +y  : the block slides AWAY from the player, so commit the
+            //     logical cell + board immediately (startHop is non-deferred too).
+            //   • -x / -y  : the block slides toward the cell the player is leaving;
+            //     start each block on a DEFERRED slide (logical stays at source) and
+            //     register the chain so commitDeferredChain resolves it — board,
+            //     logical cells, and climbable twins — the frame the player lands.
             ArrayList<Pushable> chain = new ArrayList<>();
             chain.add(block);
             chain.addAll(others);
-            for (Pushable p : chain) {
-                level.set(p.getGridX(), p.getGridY(), p.getGridZ(), 0);
-            }
-            for (Pushable p : chain) {
-                int oldX = p.getGridX(), oldY = p.getGridY(), oldZ = p.getGridZ();
-                p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
-                level.set(p.getGridX(), p.getGridY(), p.getGridZ(), p.getTileId());
-                // A ramp is BOTH pushable and climbable and lives in both lists.
-                // When its block moves, slide the matching climbable along so the
-                // teleport entry keeps tracking the tile's actual cell. We look up
-                // the climbable by the block's OLD cell (before it shifted).
-                Climbable co = climbableAt(oldX, oldY, oldZ);
-                if (co != null) {
-                    co.setGridPosition(p.getGridX(), p.getGridY(), p.getGridZ());
+            if (dirX < 0 || dirY < 0) {
+                for (Pushable p : chain) {
+                    p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
                 }
+                pendingDeferredChain = chain;
+            } else {
+                shiftChainNow(chain, dirX, dirY, tz);
             }
             return true;
         }
         return !isImmovable(tx, ty, tz);
+    }
+
+    // Completes a deferred push: advances every block in the chain from its source
+    // to its target, rewrites the board, and slides each block's climbable twin in
+    // lockstep. Called the frame the pushing player lands. We mirror the immediate
+    // (+x/+y) rewrite exactly: first zero every source cell, then commit each block
+    // and stamp its OWN tileId at its NEW cell, iterating near-to-far so a
+    // destination is always written after it was cleared.
+    private void commitDeferredChain() {
+        ArrayList<Pushable> chain = pendingDeferredChain;
+        pendingDeferredChain = null;
+        shiftChainNow(chain, 0, 0, 0);
+    }
+
+    // Shared board/logical rewrite for an accepted push chain. For the immediate
+    // path (dirX/dirY nonzero) each block is snapped forward via pushTo; for the
+    // deferred commit (dirX=dirY=0) each block's slide target is already set, so we
+    // commit it. Either way the board is rewritten near-to-far and any climbable
+    // riding on a moved block is slid to the block's new cell.
+    private void shiftChainNow(ArrayList<Pushable> chain, int dirX, int dirY, int tz) {
+        Level level = getCurLevel();
+        for (Pushable p : chain) {
+            level.set(p.getGridX(), p.getGridY(), p.getGridZ(), 0);
+        }
+        for (Pushable p : chain) {
+            int oldX = p.getGridX(), oldY = p.getGridY(), oldZ = p.getGridZ();
+            if (dirX != 0 || dirY != 0) {
+                p.pushTo(oldX + dirX, oldY + dirY, tz);
+            } else {
+                p.commit();
+            }
+            level.set(p.getGridX(), p.getGridY(), p.getGridZ(), p.getTileId());
+            // A ramp is BOTH pushable and climbable and lives in both lists. When
+            // its block moves, slide the matching climbable along (looked up by the
+            // block's OLD cell) so the teleport entry keeps tracking the tile.
+            Climbable co = climbableAt(oldX, oldY, oldZ);
+            if (co != null) {
+                co.setGridPosition(p.getGridX(), p.getGridY(), p.getGridZ());
+            }
+        }
     }
 
     // Whether the tile in cell (x, y, z) is an IMMOVABLE type (a wall). Cells off
