@@ -2,6 +2,12 @@ package src;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.awt.Graphics;
 
 public class Player {
 
@@ -62,6 +68,8 @@ public class Player {
     private double segT;
 
     private double timeSinceLastFrameUpdate;
+    private HashMap<State, BufferedImage> animationMap;
+
 
     public Player(Game game, int gridX, int gridY, int gridZ) {
         state = State.IDLE_N;
@@ -79,10 +87,34 @@ public class Player {
         this.gridY = gridY;
         this.gridZ = gridZ;
         // Snap the render position to the center of the starting cell.
-        this.renderX = gridX + 0.5;
-        this.renderY = gridY + 0.5;
+        this.renderX = gridX;
+        this.renderY = gridY;
         this.renderZ = gridZ;
         this.moving = false;
+
+        animationMap = new HashMap<State, BufferedImage>();
+        try {
+            String stagPath = "assets/stag/";
+            animationMap.put(State.IDLE_W, 
+                ImageIO.read(new File(stagPath + "NW_idle.png")));
+            animationMap.put(State.IDLE_N, 
+                ImageIO.read(new File(stagPath + "NE_idle.png")));
+            animationMap.put(State.IDLE_E, 
+                ImageIO.read(new File(stagPath + "SE_idle.png")));
+            animationMap.put(State.IDLE_S, 
+                ImageIO.read(new File(stagPath + "SW_idle.png")));
+            
+            animationMap.put(State.WALK_W, 
+                ImageIO.read(new File(stagPath + "NW_walk.png")));
+            animationMap.put(State.WALK_N, 
+                ImageIO.read(new File(stagPath + "NE_walk.png")));
+            animationMap.put(State.WALK_E, 
+                ImageIO.read(new File(stagPath + "SE_walk.png")));
+            animationMap.put(State.WALK_S, 
+                ImageIO.read(new File(stagPath + "SW_walk.png")));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read tileSpritesheet: assets/tileSpritesheet.png", e);
+        }
     }
 
     // Advances the current move (if any) by this frame's dt. The player only ever
@@ -92,7 +124,9 @@ public class Player {
     // snaps onto the destination tile center when it finishes. Chaining moves while
     // a key is held is Game's job, re-checked next frame once isBusy() is false.
     public void update() {
+        updateAnimationState();
         if (!moving) {
+            setStateIdle();
             return;
         }
         segT += game.getDt() / durations[seg];
@@ -108,8 +142,9 @@ public class Player {
             segT = durations[seg] > 0 ? over / durations[seg] : 1.0;
         }
         applyRender();
-
-        updateAnimationState();
+    }
+    public State getState() {
+        return state;
     }
     private void updateAnimationState() {
         timeSinceLastFrameUpdate += game.getDt();
@@ -117,6 +152,46 @@ public class Player {
             timeSinceLastFrameUpdate -= GamePanel.ANIMATION_DT;
             frameNum = (frameNum + 1) % numAnimationFramesMap.get(state);
         }
+    }
+    private void setStateWalk(int inputX, int inputY) {
+        State prevState = state;
+        if (inputX == -1)
+            state = State.WALK_W;
+        else if (inputY == -1)
+            state = State.WALK_N;
+        else if (inputX == 1)
+            state = State.WALK_E;
+        else if (inputY == 1)
+            state = State.WALK_S;
+        if (prevState != state)
+            frameNum = 0;
+    }
+    private void setStateIdle() {
+        State prevState = state;
+        if (state == State.WALK_W)
+            state = State.IDLE_W;
+        else if (state == State.WALK_N)
+            state = State.IDLE_N;
+        else if (state == State.WALK_E)
+            state = State.IDLE_E;
+        else if (state == State.WALK_S)
+            state = State.IDLE_S;
+        
+        if (prevState != state)
+            frameNum = 0;
+    }
+    public void draw(Graphics g) {
+        BufferedImage spritesheet = animationMap.get(state);
+        if (spritesheet == null)
+            throw new RuntimeException("PLAYER ANIMATION SPRITESHEET NULL");
+        int[] playerScreenCoords = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
+        playerScreenCoords[1] -= 5; // because the stag height is 41 and the grid height is 32
+        int s = GamePanel.spriteTileSize * GamePanel.drawScale;
+        g.drawImage(spritesheet, 
+            playerScreenCoords[0], playerScreenCoords[1], 
+            playerScreenCoords[0] + s, playerScreenCoords[1] + s,
+            frameNum * 32, 0, (frameNum+1) * 32, 41, game.getPanel());
+        
     }
 
     // True while the player is mid-move (its render position is between tiles, or
@@ -137,6 +212,7 @@ public class Player {
         if (moving) {
             return; // already moving; Game only calls this when idle
         }
+        setStateWalk(ax, ay);
         boolean defer = az == 0 && (ax < 0 || ay < 0);
         beginPath(new double[][] {
             {gridX, gridY, gridZ},
@@ -165,22 +241,16 @@ public class Player {
      * and teleports by (tx, ty, tz). The visual path is the three segments the
      * design specifies, giving the illusion of actually walking over and climbing:
      *
-     * <ol>
-     *   <li>slide 0.5 tile along the entry axis (z held), reaching the near edge of
-     *       the climbable tile;</li>
-     *   <li>traverse the teleport offset (tx, ty, tz) — the horizontal hop and the
-     *       height change happen together;</li>
-     *   <li>slide another 0.5 tile along the same entry axis to land centered on the
-     *       destination tile at (climbX+tx, climbY+ty, climbZ+tz).</li>
-     * </ol>
-     *
-     * Game only calls this when the player is idle, the climbable is enterable from
-     * this side, and the destination cell is passable.
+     * ex and ey are the input movement directions
+     * tx, ty, and tz are the teleport offsets
      */
     public void startClimb(int ex, int ey, int tx, int ty, int tz) {
         if (moving) {
             return;
         }
+
+        setStateWalk(ex, ey);
+
         double px = gridX, py = gridY, pz = gridZ;
         double halfX = 0.5 * ex, halfY = 0.5 * ey;
         beginPath(new double[][] {
@@ -235,8 +305,8 @@ public class Player {
         }
         double[] a = path[seg];
         double[] b = path[seg + 1];
-        renderX = (a[0] + (b[0] - a[0]) * segT) + 0.5;
-        renderY = (a[1] + (b[1] - a[1]) * segT) + 0.5;
+        renderX = (a[0] + (b[0] - a[0]) * segT);
+        renderY = (a[1] + (b[1] - a[1]) * segT);
         renderZ = a[2] + (b[2] - a[2]) * segT;
     }
 
@@ -255,8 +325,8 @@ public class Player {
         moving = false;
         seg = 0;
         segT = 0;
-        renderX = gridX + 0.5;
-        renderY = gridY + 0.5;
+        renderX = gridX;
+        renderY = gridY;
         renderZ = gridZ;
     }
 
@@ -292,13 +362,13 @@ public class Player {
         moving = false;
         seg = 0;
         segT = 0;
-        renderX = x + 0.5;
-        renderY = y + 0.5;
+        renderX = x;
+        renderY = y;
         renderZ = z;
     }
 
     public String toString() {
-        return String.format("grid=(%d, %d, %d) render=%.2f, %.2f, %.2f",
-                gridX, gridY, gridZ, renderX, renderY, renderZ);
+        return String.format("state=%s | (%d, %d, %d) | render=%.2f, %.2f, %.2f",
+                state, gridX, gridY, gridZ, renderX, renderY, renderZ);
     }
 }

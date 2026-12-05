@@ -22,6 +22,8 @@ public class Debugger implements Runnable {
             }
             String[] parts = trimmed.split("\\s+");
             switch (parts[0]) {
+                case "player":
+                    IO.println(game.getPlayer());
                 case "board":
                     handleBoard(parts);
                     break;
