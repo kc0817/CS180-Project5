@@ -1,5 +1,6 @@
 package src;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -10,7 +11,11 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Stream;
+
+import javax.imageio.ImageIO;
+
 import java.util.Arrays;
+import java.awt.image.BufferedImage;
 import java.util.HashMap;
 
 public class Game {
@@ -40,6 +45,8 @@ public class Game {
     private long prevNanos;
     private double dt;
     private long desiredDtNanos;
+    private int frame; // stores global animation frame for all animatable tiles
+    private double timeSinceFrameUpdate;
 
     public Game(int FPS) {
         this.desiredDtNanos = (long)(1e9/FPS);
@@ -51,17 +58,25 @@ public class Game {
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
-        
+        BufferedImage tileSpritesheet, coinSpritesheet;
+        try {
+            tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
+            coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read tileSpritesheet: assets/tileSpritesheet.png", e);
+        }
         tileMap = new HashMap<>();
         tileMap.put(0, null);
-        tileMap.put(1, new Tile("grass", 2, 2, Tile.TileType.IMMOVABLE));
-        tileMap.put(2, new Tile("dirt", 9, 0, Tile.TileType.IMMOVABLE));
-        tileMap.put(3, new Tile("stone", 6, 5, Tile.TileType.IMMOVABLE));
-        tileMap.put(4, new Tile("log", 4, 4, Tile.TileType.IMMOVABLE));
-        tileMap.put(5, new Tile("rock", 3, 5, Tile.TileType.PUSHABLE));
-        Tile rampTile = new Tile("rightRamp", 12, 0, Tile.TileType.PUSHABLE);
+        tileMap.put(1, new Tile("grass", tileSpritesheet, 2, 2, Tile.TileType.IMMOVABLE));
+        tileMap.put(2, new Tile("dirt", tileSpritesheet, 9, 0, Tile.TileType.IMMOVABLE));
+        tileMap.put(3, new Tile("stone", tileSpritesheet, 6, 5, Tile.TileType.IMMOVABLE));
+        tileMap.put(4, new Tile("log", tileSpritesheet, 4, 4, Tile.TileType.IMMOVABLE));
+        tileMap.put(5, new Tile("rock", tileSpritesheet, 3, 5, Tile.TileType.PUSHABLE));
+        Tile rampTile = new Tile("rightRamp", tileSpritesheet, 12, 0, Tile.TileType.PUSHABLE);
         rampTile.addType(Tile.TileType.CLIMBABLE);
         tileMap.put(6, rampTile);
+        tileMap.put(7, new Tile("coin", coinSpritesheet, 0, 0, 8, Tile.TileType.COLLECTABLE));
+
         initPushables();
         initClimbables();
     }
@@ -167,6 +182,12 @@ public class Game {
         dt = dtNanos / 1e9;
         prevNanos = curNanos;
 
+        timeSinceFrameUpdate += dt;
+        if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
+            timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
+            frame++;
+        }
+
         // Advance every pushable's visual push animation.
         for (Pushable p : pushables) {
             p.update(dt, player.speed);
@@ -193,6 +214,9 @@ public class Game {
         }
     }
 
+    public int getFrame() {
+        return frame;
+    }
     // When the player is idle (snapped to a tile center), consult this frame's
     // input and, if the destination tile is legal, begin a single-tile hop along
     // exactly one axis. Priority is horizontal (x, then y) then vertical, which

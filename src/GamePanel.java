@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import javax.imageio.ImageIO;
 import javax.swing.JPanel;
 import java.awt.Color;
+import java.awt.AlphaComposite;
 /**
  * The main drawing surface for the game.
  */
@@ -19,7 +20,6 @@ public class GamePanel extends JPanel {
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
     private Game game;
-    private BufferedImage tileSpritesheet;
 
     public GamePanel(Game game) {
         this.game = game;
@@ -28,11 +28,6 @@ public class GamePanel extends JPanel {
         setFocusable(true);
         addKeyListener(game.getInput());
         requestFocusInWindow();
-        try {
-            tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read tileSpritesheet: assets/tileSpritesheet.png", e);
-        }
     }
     private int[] getTileSpritesheetLoc(int x, int y) {
         return new int[] {x * spriteTileSize, y * spriteTileSize, x * spriteTileSize + spriteTileSize, y * spriteTileSize + spriteTileSize};
@@ -110,6 +105,15 @@ public class GamePanel extends JPanel {
         // Vector2 topRight = origin.add(diag); 
         // Vector2 bottomLeft = origin.sub(diag);
 
+        // The player's current tile drives both the depth ordering and the
+        // translucency rule below. Use its integer grid cell so the comparisons
+        // line up with the (x, y, z) tile indices the loops iterate.
+        Player player = game.getPlayer();
+        int playerX = player.getGridX();
+        int playerY = player.getGridY();
+        int playerZ = player.getGridZ();
+        boolean playerDrawn = false;
+
         for (int z = z_min; z < z_max; z++) {
             // double zShift = (z - c.getZ()) * tileHeight / 16.0;
             // int y_min = Math.max(0, (int) Math.floor(topRight.y + zShift)-1);
@@ -133,9 +137,19 @@ public class GamePanel extends JPanel {
             double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
             double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
             for (int y = y_min; y < y_max; y++) {
-                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 1);
+                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 3);
                 int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y, bottomEdge - y)) + 1);
                 for (int x = x_min; x < x_max; x++) {
+                    // Painter's order: the loops sort by (z, y, x) ascending, so
+                    // emit the player just before the first tile that sorts after
+                    // its cell. That way tiles nearer the camera are drawn on top
+                    // of the player and tiles behind it are drawn underneath.
+                    if (!playerDrawn && (z > playerZ
+                            || (z == playerZ && (y > playerY
+                            || (y == playerY && x > playerX))))) {
+                        player.draw(g);
+                        playerDrawn = true;
+                    }
                     int code = level.tileAt(x, y, z);
                     // System.out.println(code + ", " + x + ", " + y + ", " + z);
                     if (!game.getTileMap().containsKey(code)) {
@@ -147,7 +161,8 @@ public class GamePanel extends JPanel {
                         continue; // empty cell, nothing to draw OR the tile will be drawn in a separate loop to create smooth pushing visuals
                     }
                     // Spritesheet bounding box: {left, top, right, bottom} in pixels.
-                    int[] sheet = getTileSpritesheetLoc(tile.spritesheetX(), tile.spritesheetY());
+                    int off = tile.getNumFrames() == 0 ? 0 : game.getFrame() % tile.getNumFrames();
+                    int[] sheet = getTileSpritesheetLoc(tile.spritesheetX() + off, tile.spritesheetY());
                     // Panel anchor: the top corner of the block's top face. Block z
                     // fills heights [z, z+1], so its top face sits at height z+1
                     // (where something standing on it has its feet).
@@ -165,17 +180,21 @@ public class GamePanel extends JPanel {
                     // The sprite has transparent rows above the top face's corner.
                     // int panelY = panel[1] - spriteTopPadding * drawScale;
                     int panelY = panel[1];
-                    g.drawImage(tileSpritesheet,
-                            panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
-                            sheet[0], sheet[1], sheet[2], sheet[3],
-                            this);
+                    g.drawImage(tile.getSpritesheet(),
+                        panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
+                        sheet[0], sheet[1], sheet[2], sheet[3],
+                        this);
+                    
                 }
             }
         }
 
         Graphics2D g2 = (Graphics2D)g;
-        Player p = game.getPlayer();
-        p.draw(g);
+        if (!playerDrawn) {
+            // Player sorts at or after the last drawn tile: draw it on top.
+            player.draw(g);
+        }
+        Player p = player;
         // Draw the player's footprint as the isometric unit-square it occupies at
         // its current height. The four base corners of the tile (rx,ry)-(rx+1,ry+1)
         // where rx/ry are the continuous tile-corner coords (render center - 0.5),
