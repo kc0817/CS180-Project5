@@ -9,6 +9,10 @@ import javax.imageio.ImageIO;
 import javax.swing.JPanel;
 import java.awt.Color;
 import java.awt.AlphaComposite;
+import java.awt.Composite;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.RenderingHints;
 /**
  * The main drawing surface for the game.
  */
@@ -19,6 +23,7 @@ public class GamePanel extends JPanel {
     public final int y_buffer = 10; // after draw scaling
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
+    public static final double restartLerpTime = 1, restartWaitTime = 2, restartTextFadeRatio = .3;
     private Game game;
 
     public GamePanel(Game game) {
@@ -28,9 +33,6 @@ public class GamePanel extends JPanel {
         setFocusable(true);
         addKeyListener(game.getInput());
         requestFocusInWindow();
-    }
-    private int[] getTileSpritesheetLoc(int x, int y) {
-        return new int[] {x * spriteTileSize, y * spriteTileSize, x * spriteTileSize + spriteTileSize, y * spriteTileSize + spriteTileSize};
     }
 
     // these 2 conversion functions are for drawing images (because their anchor points are not the actual corner of a rendered grid cell)
@@ -189,6 +191,16 @@ public class GamePanel extends JPanel {
         g2.setColor(Color.black);
         g2.drawPolygon(px, py, 4);
 
+        // Deferred overlay pass: draw every collecting coin's rising/fading effect on top of
+        // the world (and the player). The world loop skips these coins (see CoinTile.draw),
+        // so this is the only place the collect animation renders; drawing it last guarantees
+        // higher-z tiles painted in later grid passes can't clip it. The tradeoff is the
+        // sparkle also floats over genuinely-foreground tiles, which reads correctly for a
+        // brief rising-fade. See docs/DECISIONS.md.
+        for (CoinTile coin : game.getCollectingCoins()) {
+            coin.drawCollectEffect(g, game);
+        }
+
         g2.setColor(Color.black);
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
         double dy = c.getHeight() / 2 * spriteTileSize * drawScale;
@@ -207,5 +219,90 @@ public class GamePanel extends JPanel {
         } else {
             g2.drawRect(left, top, screenWidth, screenHeight);
         }
+
+        // Drawn LAST so it paints over the whole world. A screen-covering wipe that
+        // announces the next level when Game.restart was triggered (e.g. by a Goal tile).
+        drawRestartOverlay(g2);
+    }
+
+    // The restart transition, drawn over the finished frame. It runs as a single
+    // timeline keyed off game.timeSinceRestart(), in four sequential phases:
+    //   1. WIPE IN  (restartLerpTime): a full-height black rect grows from the left
+    //      edge until it covers the screen.
+    //   2. HOLD     (restartWaitTime): fully black; "Level N" fades in, sits, fades out.
+    //      The text alpha uses restartTextFadeRatio of the hold for each edge fade.
+    //   3. WIPE OUT (restartLerpTime): the rect's LEFT edge sweeps right until the
+    //      screen is clear again.
+    // After the final phase Game's flag is cleared (see Game.update), so this only
+    // draws while the animation is actually in flight.
+    private void drawRestartOverlay(Graphics2D g) {
+        if (!game.restarting()) {
+            return;
+        }
+        int W = getWidth();
+        int H = getHeight();
+        double t = game.timeSinceRestart();
+        double fade = restartWaitTime * restartTextFadeRatio; // each text edge, seconds
+        double wipeInEnd = restartLerpTime;
+        double holdEnd = wipeInEnd + restartWaitTime;
+        double wipeOutEnd = holdEnd + restartLerpTime;
+
+        // Past the very end: nothing to draw (Game clears the flag the same tick).
+        if (t >= wipeOutEnd) {
+            return;
+        }
+
+        Color prev = g.getColor();
+        Composite prevComp = g.getComposite();
+        g.setColor(Color.black);
+        try {
+            if (t < wipeInEnd) {
+                // Phase 1: width grows 0 -> W from the left edge.
+                double p = clamp01(t / restartLerpTime);
+                g.fillRect(0, 0, (int) Math.round(W * p), H);
+            } else if (t < holdEnd) {
+                // Phase 2: screen fully black, with the level banner fading in/out.
+                g.fillRect(0, 0, W, H);
+                double ht = t - wipeInEnd; // 0 -> restartWaitTime within the hold
+                double alpha;
+                if (ht < fade) {
+                    alpha = clamp01(ht / fade);                 // fade in
+                } else if (ht > restartWaitTime - fade) {
+                    alpha = clamp01((restartWaitTime - ht) / fade); // fade out
+                } else {
+                    alpha = 1.0;                                // full hold
+                }
+                drawRestartText(g, "Level " + (game.getCurLevelI() + 1), alpha, W, H);
+            } else {
+                // Phase 3: left edge sweeps 0 -> W, shrinking the panel from the left.
+                double p = clamp01((t - holdEnd) / restartLerpTime);
+                int edge = (int) Math.round(W * p);
+                g.fillRect(edge, 0, W - edge, H);
+            }
+        } finally {
+            g.setComposite(prevComp);
+            g.setColor(prev);
+        }
+    }
+
+    // Centres the restart banner in white, scaled to the panel and faded by alpha.
+    private void drawRestartText(Graphics2D g, String text, double alpha, int W, int H) {
+        if (alpha <= 0) {
+            return;
+        }
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) alpha));
+        g.setColor(Color.white);
+        int fontSize = Math.max(24, H / 8);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, (float) fontSize));
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        FontMetrics fm = g.getFontMetrics();
+        int tx = (W - fm.stringWidth(text)) / 2;
+        int ty = (H - fm.getHeight()) / 2 + fm.getAscent();
+        g.drawString(text, tx, ty);
+    }
+
+    private static double clamp01(double v) {
+        return v < 0 ? 0 : (v > 1 ? 1 : v);
     }
 }

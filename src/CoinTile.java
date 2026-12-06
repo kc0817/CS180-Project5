@@ -69,8 +69,23 @@ public class CoinTile extends Tile {
 
     @Override
     public void draw(Graphics g, GameContext ctx) {
+        // While collecting, the rising/fading effect is NOT drawn here. The world loop
+        // paints strictly by grid z, so the coin (still living at its original cell) would
+        // be overpainted by higher-z tiles as it rises. Instead it is skipped here and drawn
+        // on top in GamePanel's deferred overlay pass via drawCollectEffect. The idle coin
+        // sits at its cell like any tile, so it draws normally.
         if (!collecting) {
             super.draw(g, ctx); // idle, frame-cycling coin strip
+        }
+    }
+
+    /**
+     * Draws the rising/fading collect effect on top of the world. Invoked by GamePanel's
+     * overlay pass for every coin currently in Game's collecting list, after the grid loop
+     * and the player have finished, so no tile can clip the animation.
+     */
+    public void drawCollectEffect(Graphics g, GameContext ctx) {
+        if (!collecting) {
             return;
         }
         // Rising, fading coin-collect sprite once across the effect's life. t runs

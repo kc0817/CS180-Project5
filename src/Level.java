@@ -14,19 +14,14 @@ package src;
 public class Level {
     private final Tile[][][] board;
     private int[] start;
-    private int[] end;
 
-    public Level(Tile[][][] board, int[] start, int[] end) {
+    public Level(Tile[][][] board, int[] start) {
         this.board = board;
         this.start = start;
-        this.end = end;
     }
 
     public int[] getStart() {
         return start;
-    }
-    public int[] getEnd() {
-        return end;
     }
 
     /** Bounds-checked access; throws with a descriptive message on out-of-range. */

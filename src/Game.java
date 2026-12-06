@@ -30,7 +30,7 @@ import java.awt.image.BufferedImage;
  */
 public class Game implements GameContext {
     private ArrayList<Level> levels;
-    private int curlevelI;
+    private int curLevelI;
 
     // Live tiles that need per-frame work or fast spatial lookup, all referencing the
     // SAME instances stored in the current level's grid.
@@ -51,6 +51,15 @@ public class Game implements GameContext {
     private Input input;
     private Camera camera;
     private Player player;
+    private boolean restarting;
+    private double timeSinceRestart;
+    // True once the restart wipe has fully covered the screen and we've swapped the
+    // player onto the (new) level's start; guards the swap to happen exactly once.
+    private boolean restartPlayerReset;
+    // Edge-detection for the per-arrival rest effect: true once onArrive has fired for
+    // the cell the player is currently resting on, re-armed whenever the player moves.
+    // Makes onArrive a one-shot-per-arrival instead of a per-frame rest poll.
+    private boolean restNotified;
 
     private long prevNanos;
     private double dt;
@@ -121,6 +130,8 @@ public class Game implements GameContext {
             }
             case 7:
                 return new CoinTile("coin", coinSpritesheet, 0, 0, 8, x, y, z);
+            case 8:
+                return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z);
             default:
                 throw new IllegalStateException("No tile defined for code " + code
                         + " at (" + x + ", " + y + ", " + z + ")");
@@ -197,6 +208,12 @@ public class Game implements GameContext {
         return coinsCollected;
     }
 
+    // The coins currently playing their collect animation. GamePanel draws these in a
+    // deferred overlay pass so the rising effect is never clipped by higher-z tiles.
+    public ArrayList<CoinTile> getCollectingCoins() {
+        return collectingCoins;
+    }
+
     public void run() {
         while (true) {
             update();
@@ -215,6 +232,28 @@ public class Game implements GameContext {
         if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
             timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
             frame++;
+        }
+        // While a restart wipe is in progress the world is FROZEN: no tile/player
+        // updates, no gravity, no input, and no arrival effect. We run only the wipe
+        // timeline, swapping the player onto the new level's start the instant the
+        // screen is fully black, then repaint.
+        if (restarting) {
+            timeSinceRestart += dt;
+            if (!restartPlayerReset && timeSinceRestart >= GamePanel.restartLerpTime) {
+                respawnAtLevelStart();
+                restartPlayerReset = true;
+            }
+            // wipe-in + hold + wipe-out; clear once the timeline has run its course.
+            if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
+                restarting = false;
+            }
+            camera.setX(player.getX());
+            camera.setY(player.getY());
+            camera.setZ(player.getZ());
+            if (panel != null) {
+                panel.repaint();
+            }
+            return;
         }
 
         // Advance every animated tile: sliding blocks and rising coins.
@@ -238,13 +277,18 @@ public class Game implements GameContext {
         if (pendingDeferredChain != null && !player.isBusy()) {
             commitDeferredChain();
         }
-        // Once the player is resting on a tile, a held direction key may start the next
+        // If the player is now idle and nothing solid is beneath it, fall.
+        // Gravity is checked BEFORE input so that a held key cannot override the
+        // obligation to fall when stepping onto an unsupported tile.
+        applyGravity();
+        // Fire the rest effect (coins, the goal) BEFORE starting the next hop: with a
+        // direction key held the player re-hops the same frame it lands, so running this
+        // after tryStartHop found the player busy and SKIPPED the tile just entered
+        // (the "run past a coin, it never collects" bug).
+        arrivalEffect();
+        // Once this cell's effect has resolved, a held direction key may start the next
         // hop, gated by the destination tile's own canEnter/enter behaviour.
         tryStartHop();
-        // If the player is now idle and nothing solid is beneath it, fall.
-        applyGravity();
-        // Fire the rest effect (coins) for whatever the player has come to rest on.
-        arrivalEffect();
 
         camera.setX(player.getX());
         camera.setY(player.getY());
@@ -271,6 +315,35 @@ public class Game implements GameContext {
     @Override
     public BufferedImage coinCollectSpritesheet() {
         return coinCollectSpritesheet;
+    }
+
+    @Override
+    public void restart(boolean success) {
+        if (success)
+            curLevelI = (curLevelI+1) % levels.size();
+        restarting = true;
+        timeSinceRestart = 0;
+        restartPlayerReset = false;
+    }
+
+    // Snap the player onto the current level's start cell and refresh the live tile
+    // lists so they reference the (possibly new) level. Called from update() the instant
+    // the restart wipe fully covers the screen, so the swap is invisible.
+    private void respawnAtLevelStart() {
+        int[] start = getCurLevel().getStart();
+        player.setGridPosition(start[0], start[1], start[2]);
+        collectingCoins.clear();
+        restNotified = false;
+        initLiveLists();
+    }
+    public boolean restarting() {
+        return restarting;
+    }
+    public double timeSinceRestart() {
+        return timeSinceRestart;
+    }
+    public int getCurLevelI() {
+        return curLevelI;
     }
 
     // When the player is idle (snapped to a tile center), consult this frame's input
@@ -437,13 +510,20 @@ public class Game implements GameContext {
                         + "beneath it (gridZ=" + player.getGridZ() + ").");
     }
 
-    // Fires the rest effect for the tile the player is currently resting on. Called only
-    // when idle, so a coin collects once on arrival (or after a fall-land), and CoinTile's
-    // own guard prevents re-counting while its effect plays.
+    // Fires the rest effect for the tile the player has just come to rest on. This is a
+    // ONE-SHOT per arrival, not a per-frame poll: restNotified latches after the hook
+    // runs and only re-arms once the player moves again (becomes busy). So hopping onto a
+    // coin or the goal triggers it exactly once, and standing still on it does not re-fire
+    // every frame (which would otherwise reset the goal's restart clock each tick).
     private void arrivalEffect() {
         if (player.isBusy()) {
+            restNotified = false; // left the cell (mid-hop): re-arm for the next landing
             return;
         }
+        if (restNotified) {
+            return; // already fired for this arrival
+        }
+        restNotified = true;
         tileAt(player.getGridX(), player.getGridY(), player.getGridZ()).onArrive(this);
     }
 
@@ -453,7 +533,7 @@ public class Game implements GameContext {
     }
 
     public Level getCurLevel() {
-        return levels.get(curlevelI);
+        return levels.get(curLevelI);
     }
 
     // --- GameContext world queries (bounds-safe) ---
@@ -551,7 +631,7 @@ public class Game implements GameContext {
             throw new UncheckedIOException("Could not read level file: "
                     + file.toAbsolutePath(), e);
         }
-        if (lines.size() < 3)
+        if (lines.size() < 2)
             throw new IllegalStateException("Level file " + file.toAbsolutePath() + " is missing metadata");
         if (lines.isEmpty() || lines.get(0).trim().isEmpty()) {
             throw new IllegalStateException("Level file " + file.toAbsolutePath()
@@ -560,17 +640,14 @@ public class Game implements GameContext {
 
         int[] dims = new int[3];
         int[] start = new int[3];
-        int[] end = new int[3];
         String[] dimsStr = lines.get(0).trim().split("\\s+");
         String[] startStr = lines.get(1).trim().split("\\s+");
-        String[] endStr = lines.get(2).trim().split("\\s+");
-        if (dimsStr.length != 3 && startStr.length != 3 && endStr.length != 3)
+        if (dimsStr.length != 3 && startStr.length != 3)
             throw new IllegalStateException("Level file " + file.toAbsolutePath() + " has malformed metadata");
         for (int i = 0; i < 3; i++) {
             try {
                 dims[i] = Integer.parseInt(dimsStr[i]);
                 start[i] = Integer.parseInt(startStr[i]);
-                end[i] = Integer.parseInt(endStr[i]);
             } catch (NumberFormatException e) {
                 throw new IllegalStateException("Level file " + file.toAbsolutePath() + " has malformed metadata");
             }
@@ -580,7 +657,8 @@ public class Game implements GameContext {
 
         int currentZ = 0;
         int currentY = 0;
-        for (int i = 4; i < lines.size(); i++) {
+        // Layout: index 0 = dims, 1 = start, 2 = blank separator, 3 = first data row.
+        for (int i = 3; i < lines.size(); i++) {
             String line = lines.get(i);
             if (line.trim().isEmpty()) {
                 currentY = 0;
@@ -608,6 +686,6 @@ public class Game implements GameContext {
             currentY++;
         }
 
-        return new Level(board, start, end);
+        return new Level(board, start);
     }
 }

@@ -57,4 +57,7 @@ public interface GameContext {
 
     // --- Sprites a few tiles need for custom drawing (the coin-collect flash) ---
     BufferedImage coinCollectSpritesheet();
+
+    // so that certain tiles can trigger game restarts/progressions
+    void restart(boolean success);
 }
