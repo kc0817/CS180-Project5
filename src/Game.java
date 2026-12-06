@@ -37,6 +37,12 @@ public class Game {
     // one at a time, since Game only starts a move when the player is idle).
     private ArrayList<Pushable> pendingDeferredChain;
 
+    // Total number of COLLECTABLE "coin" tiles the player has walked onto. Each
+    // such tile is removed from the level board the instant it is collected, so a
+    // coin is counted at most once. See collectCoins().
+    private int coinsCollected;
+    private ArrayList<CoinEffect> coinEffects;
+
     private GamePanel panel;
     private Input input;
     private Camera camera;
@@ -47,6 +53,8 @@ public class Game {
     private long desiredDtNanos;
     private int frame; // stores global animation frame for all animatable tiles
     private double timeSinceFrameUpdate;
+
+    private BufferedImage coinCollectSpritesheet;
 
     public Game(int FPS) {
         this.desiredDtNanos = (long)(1e9/FPS);
@@ -62,8 +70,9 @@ public class Game {
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
             coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
+            coinCollectSpritesheet = ImageIO.read(new File("assets/misc/coinCollect.png"));
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not read tileSpritesheet: assets/tileSpritesheet.png", e);
+            throw new UncheckedIOException("Could not read a spritesheet", e);
         }
         tileMap = new HashMap<>();
         tileMap.put(0, null);
@@ -75,10 +84,15 @@ public class Game {
         Tile rampTile = new Tile("rightRamp", tileSpritesheet, 12, 0, Tile.TileType.PUSHABLE);
         rampTile.addType(Tile.TileType.CLIMBABLE);
         tileMap.put(6, rampTile);
-        tileMap.put(7, new Tile("coin", coinSpritesheet, 0, 0, 8, Tile.TileType.COLLECTABLE));
+        tileMap.put(7, new Tile("coin", coinSpritesheet, 0, 0, 8, Tile.TileType.COIN));
 
         initPushables();
         initClimbables();
+        coinsCollected = 0;
+        coinEffects = new ArrayList<>();
+    }
+    public BufferedImage getCoinCollectSpritesheet() {
+        return coinCollectSpritesheet;
     }
 
     // Scans the board for PUSHABLE tiles and creates one live Pushable for each,
@@ -167,6 +181,9 @@ public class Game {
     public ArrayList<Climbable> getClimbables() {
         return climbables;
     }
+    public int getCoinsCollected() {
+        return coinsCollected;
+    }
 
     public void run() {
         while (true) {
@@ -187,6 +204,14 @@ public class Game {
             timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
             frame++;
         }
+        for (int i = 0; i < coinEffects.size(); i++) {
+            CoinEffect effect = coinEffects.get(i);
+            effect.addDt(dt);
+            if (effect.getT() > 1) {
+                coinEffects.remove(i--);
+                getCurLevel().set(effect.getGridX(), effect.getGridY(), effect.getGridZ(), 0);
+            }
+        }
 
         // Advance every pushable's visual push animation.
         for (Pushable p : pushables) {
@@ -205,6 +230,9 @@ public class Game {
         tryStartHop();
         // If the player is now idle and nothing solid is beneath it, fall.
         applyGravity();
+        // If the player has come to rest on a coin, remove it from the board and
+        // count it (done last so the player's logical cell is settled).
+        collectCoins();
 
         camera.setX(player.getX());
         camera.setY(player.getY());
@@ -214,6 +242,9 @@ public class Game {
         }
     }
 
+    public double getTimeSinceFrameUpdate() {
+        return timeSinceFrameUpdate;
+    }
     public int getFrame() {
         return frame;
     }
@@ -512,6 +543,39 @@ public class Game {
         throw new IllegalStateException(
                 "Player at column (" + gx + ", " + gy + ") fell with no solid tile "
                         + "beneath it (gridZ=" + player.getGridZ() + ").");
+    }
+
+    // When the player is at rest on a COLLECTABLE "coin" tile, remove that tile
+    // from the level board (set its cell to empty) and increment coinsCollected.
+    // Only runs while the player is idle so a coin is collected once, on arrival,
+    // rather than mid-hop.
+    private void collectCoins() {
+        if (player.isBusy()) {
+            return;
+        }
+        Level level = getCurLevel();
+        int x = player.getGridX();
+        int y = player.getGridY();
+        int z = player.getGridZ();
+        Tile t = tileMap.get(level.tileAt(x, y, z));
+        // The board cell is intentionally left as COIN until the collect effect
+        // finishes (so the sprite can render), which means this runs every idle
+        // frame the coin sits here. Only count/spawn ONCE by requiring no effect
+        // is already in flight on this cell.
+        if (t != null && t.name().equals("coin") && getCoinEffect(x, y, z) == null) {
+            coinsCollected++;
+            coinEffects.add(new CoinEffect(frame % t.getNumFrames(), x, y, z));
+        }
+    }
+    public CoinEffect getCoinEffect(int x, int y, int z) {
+        for (CoinEffect e : coinEffects)
+            if (e.getGridX() == x && e.getGridY() == y && e.getGridZ() == z)
+                return e;
+        return null;
+    }
+
+    public ArrayList<CoinEffect> getCoinEffects() {
+        return coinEffects;
     }
 
     public Level getCurLevel() {

@@ -167,24 +167,51 @@ public class GamePanel extends JPanel {
                     // fills heights [z, z+1], so its top face sits at height z+1
                     // (where something standing on it has its feet).
                     int[] panel = null;
-                    
-                    if (tile.containsType(Tile.TileType.PUSHABLE)) {
-                        Pushable p = game.pushableAt(x, y, z);
-
-                        panel = spriteGridCoordsToPanelCoords(c, p.getRenderX(), p.getRenderY(), p.getRenderZ());
+                    CoinEffect e = null;
+                    if (tile.containsType(Tile.TileType.COIN) && (e = game.getCoinEffect(x, y, z)) != null) {
+                        // Clamp the progress to [0,1] so the final frame (t > 1 is
+                        // only observed after the next update removes it) never
+                        // drives the offsets or alpha out of range.
+                        double t = Math.min(1.0, Math.max(0.0, e.getT()));
+                        panel = spriteGridCoordsToPanelCoords(c, x, y, z + t * CoinEffect.riseHeight);
+                        // Play the collect sprite once across the effect's life by
+                        // deriving the frame from t (which runs monotonically 0->1).
+                        // Previously this used game.getTimeSinceFrameUpdate(), which
+                        // WRAPS to ~0 on every global frame tick, so the animation
+                        // froze near its first frame instead of advancing.
+                        int numFrames = tile.getNumFrames();
+                        int frameN = Math.min((int)(t * numFrames), numFrames - 1);
+                        // Fade the rising coin from fully opaque to invisible as t -> 1.
+                        // Draw through a derived Graphics2D so the translucent composite
+                        // does not leak into the rest of the frame (footprint, black bars).
+                        Graphics2D eg = (Graphics2D) g.create();
+                        eg.setComposite(AlphaComposite.getInstance(
+                                AlphaComposite.SRC_OVER, (float)(1.0 - t)));
+                        eg.drawImage(game.getCoinCollectSpritesheet(),
+                            panel[0], panel[1], panel[0] + spriteTileSize * drawScale, panel[1] + spriteTileSize * drawScale,
+                            frameN * 32, 0, (frameN+1) * 32, 32,
+                            this);
+                        eg.dispose();
                     }
-                    else
-                        panel = spriteGridCoordsToPanelCoords(c, x, y, z);
-                    // int panelX = panel[0] - spriteTileSize * drawScale / 2;
-                    int panelX = panel[0];
-                    // The sprite has transparent rows above the top face's corner.
-                    // int panelY = panel[1] - spriteTopPadding * drawScale;
-                    int panelY = panel[1];
-                    g.drawImage(tile.getSpritesheet(),
-                        panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
-                        sheet[0], sheet[1], sheet[2], sheet[3],
-                        this);
-                    
+                    else {
+                        if (tile.containsType(Tile.TileType.PUSHABLE)) {
+                            Pushable p = game.pushableAt(x, y, z);
+
+                            panel = spriteGridCoordsToPanelCoords(c, p.getRenderX(), p.getRenderY(), p.getRenderZ());
+                        }
+                        
+                        else
+                            panel = spriteGridCoordsToPanelCoords(c, x, y, z);
+                        // int panelX = panel[0] - spriteTileSize * drawScale / 2;
+                        int panelX = panel[0];
+                        // The sprite has transparent rows above the top face's corner.
+                        // int panelY = panel[1] - spriteTopPadding * drawScale;
+                        int panelY = panel[1];
+                        g.drawImage(tile.getSpritesheet(),
+                            panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
+                            sheet[0], sheet[1], sheet[2], sheet[3],
+                            this);
+                        }
                 }
             }
         }

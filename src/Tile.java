@@ -6,7 +6,7 @@ public class Tile {
         IMMOVABLE,
         PUSHABLE,
         CLIMBABLE,
-        COLLECTABLE
+        COIN
     }
     private ArrayList<TileType> traits;
     private String name;
