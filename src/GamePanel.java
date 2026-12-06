@@ -150,68 +150,13 @@ public class GamePanel extends JPanel {
                         player.draw(g);
                         playerDrawn = true;
                     }
-                    int code = level.tileAt(x, y, z);
-                    // System.out.println(code + ", " + x + ", " + y + ", " + z);
-                    if (!game.getTileMap().containsKey(code)) {
-                        throw new IllegalStateException("No tile defined for code "
-                                + code + " at (" + x + ", " + y + ", " + z + ")");
-                    }
-                    Tile tile = game.getTileMap().get(code);
-                    if (tile == null) {
-                        continue; // empty cell, nothing to draw OR the tile will be drawn in a separate loop to create smooth pushing visuals
-                    }
-                    // Spritesheet bounding box: {left, top, right, bottom} in pixels.
-                    int off = tile.getNumFrames() == 0 ? 0 : game.getFrame() % tile.getNumFrames();
-                    int[] sheet = getTileSpritesheetLoc(tile.spritesheetX() + off, tile.spritesheetY());
-                    // Panel anchor: the top corner of the block's top face. Block z
-                    // fills heights [z, z+1], so its top face sits at height z+1
-                    // (where something standing on it has its feet).
-                    int[] panel = null;
-                    CoinEffect e = null;
-                    if (tile.containsType(Tile.TileType.COIN) && (e = game.getCoinEffect(x, y, z)) != null) {
-                        // Clamp the progress to [0,1] so the final frame (t > 1 is
-                        // only observed after the next update removes it) never
-                        // drives the offsets or alpha out of range.
-                        double t = Math.min(1.0, Math.max(0.0, e.getT()));
-                        panel = spriteGridCoordsToPanelCoords(c, x, y, z + t * CoinEffect.riseHeight);
-                        // Play the collect sprite once across the effect's life by
-                        // deriving the frame from t (which runs monotonically 0->1).
-                        // Previously this used game.getTimeSinceFrameUpdate(), which
-                        // WRAPS to ~0 on every global frame tick, so the animation
-                        // froze near its first frame instead of advancing.
-                        int numFrames = tile.getNumFrames();
-                        int frameN = Math.min((int)(t * numFrames), numFrames - 1);
-                        // Fade the rising coin from fully opaque to invisible as t -> 1.
-                        // Draw through a derived Graphics2D so the translucent composite
-                        // does not leak into the rest of the frame (footprint, black bars).
-                        Graphics2D eg = (Graphics2D) g.create();
-                        eg.setComposite(AlphaComposite.getInstance(
-                                AlphaComposite.SRC_OVER, (float)(1.0 - t)));
-                        eg.drawImage(game.getCoinCollectSpritesheet(),
-                            panel[0], panel[1], panel[0] + spriteTileSize * drawScale, panel[1] + spriteTileSize * drawScale,
-                            frameN * 32, 0, (frameN+1) * 32, 32,
-                            this);
-                        eg.dispose();
-                    }
-                    else {
-                        if (tile.containsType(Tile.TileType.PUSHABLE)) {
-                            Pushable p = game.pushableAt(x, y, z);
-
-                            panel = spriteGridCoordsToPanelCoords(c, p.getRenderX(), p.getRenderY(), p.getRenderZ());
-                        }
-                        
-                        else
-                            panel = spriteGridCoordsToPanelCoords(c, x, y, z);
-                        // int panelX = panel[0] - spriteTileSize * drawScale / 2;
-                        int panelX = panel[0];
-                        // The sprite has transparent rows above the top face's corner.
-                        // int panelY = panel[1] - spriteTopPadding * drawScale;
-                        int panelY = panel[1];
-                        g.drawImage(tile.getSpritesheet(),
-                            panelX, panelY, panelX + spriteTileSize * drawScale, panelY + spriteTileSize * drawScale,
-                            sheet[0], sheet[1], sheet[2], sheet[3],
-                            this);
-                        }
+                    // The grid now stores live Tile objects, so each cell simply draws
+                    // itself. Drawing is fully polymorphic: a static tile uses Tile's
+                    // default sprite draw, a sliding block animates via its own render
+                    // position, a collecting coin runs its rising/fading animation, and an
+                    // EmptyTile draws nothing. No code->sprite lookups or pushable/coin
+                    // special-casing here anymore.
+                    level.tileAt(x, y, z).draw(g, game);
                 }
             }
         }

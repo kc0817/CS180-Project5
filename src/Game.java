@@ -8,40 +8,44 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
-import java.util.Arrays;
 import java.awt.image.BufferedImage;
-import java.util.HashMap;
 
-public class Game {
+/**
+ * The game orchestrator: owns the levels (a grid of {@link Tile} objects now, instead
+ * of a grid of int codes plus a separate id->prototype map), the player, camera and
+ * input, and the per-frame update/draw scheduling. It also implements {@link GameContext}
+ * so the tiles it drives can query the world and request cross-entity changes.
+ *
+ * <p>Live animation lists ({@link #pushables}, {@link #climbables}, {@link #collectingCoins})
+ * hold REFERENCES to tile instances already living in the grid — they exist only so the
+ * per-frame update and the climb lookups don't have to scan the whole board. Because a
+ * tile object is itself the grid cell, moving a block relocates the reference and the
+ * climbable identity rides along for free (a {@link RampTile} is its own pushable AND
+ * climbable), so the old twin/board-id synchronisation bookkeeping is gone.
+ */
+public class Game implements GameContext {
     private ArrayList<Level> levels;
     private int curlevelI;
-    private HashMap<Integer, Tile> tileMap;
-    // Live pushable blocks, one per PUSHABLE tile on the board. Each stores its
-    // own logical grid cell (updated the instant it is pushed) plus a visual lerp
-    // used only for drawing the push animation. The level board keeps a marker at
-    // each block's current cell, synced whenever the block is pushed.
-    private ArrayList<Pushable> pushables;
-    private ArrayList<Climbable> climbables;
-    // A push toward -x or -y is DEFERRED so the block never shares a cell with the
-    // player (the block slides toward the cell the player is leaving, while the
-    // player's own -x/-y hop is likewise deferred at its source). We hold the chain
-    // of blocks mid-slide here and commit them all — logical cell, level board, and
-    // climbable twins together — the instant the player lands, so the whole push
-    // resolves as one atomic step. Null when no deferred push is in flight (at most
-    // one at a time, since Game only starts a move when the player is idle).
-    private ArrayList<Pushable> pendingDeferredChain;
 
-    // Total number of COLLECTABLE "coin" tiles the player has walked onto. Each
-    // such tile is removed from the level board the instant it is collected, so a
-    // coin is counted at most once. See collectCoins().
+    // Live tiles that need per-frame work or fast spatial lookup, all referencing the
+    // SAME instances stored in the current level's grid.
+    private ArrayList<PushableTile> pushables;
+    private ArrayList<RampTile> climbables;
+    private ArrayList<CoinTile> collectingCoins;
+    // A push toward -x or -y is DEFERRED so the block never shares a cell with the
+    // player; we hold the chain mid-slide here and commit it the instant the player
+    // lands (see beginPushChain / commitDeferredChain). Null when none is in flight.
+    private ArrayList<PushableTile> pendingDeferredChain;
+
+    // Total COLLECTABLE coins the player has come to rest on. A coin tile replaces its
+    // grid cell only after its collect animation finishes, so CoinTile.onArrive guards
+    // against double-counting; the counter itself lives here (scoring is Game's job).
     private int coinsCollected;
-    private ArrayList<CoinEffect> coinEffects;
 
     private GamePanel panel;
     private Input input;
@@ -51,22 +55,35 @@ public class Game {
     private long prevNanos;
     private double dt;
     private long desiredDtNanos;
-    private int frame; // stores global animation frame for all animatable tiles
+    private int frame; // global animation frame for all animatable tiles
     private double timeSinceFrameUpdate;
 
+    private BufferedImage tileSpritesheet;
+    private BufferedImage coinSpritesheet;
     private BufferedImage coinCollectSpritesheet;
 
     public Game(int FPS) {
-        this.desiredDtNanos = (long)(1e9/FPS);
+        this.desiredDtNanos = (long) (1e9 / FPS);
         this.prevNanos = System.nanoTime();
+
+        loadSprites();
 
         levels = new ArrayList<>();
         readLevels();
+
         input = new Input();
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
-        BufferedImage tileSpritesheet, coinSpritesheet;
+
+        initLiveLists();
+        collectingCoins = new ArrayList<>();
+        coinsCollected = 0;
+    }
+
+    // Sprites are loaded BEFORE levels are parsed because parseLevel now instantiates
+    // real Tile objects, which each capture their sprite sheet at construction.
+    private void loadSprites() {
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
             coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
@@ -74,111 +91,106 @@ public class Game {
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read a spritesheet", e);
         }
-        tileMap = new HashMap<>();
-        tileMap.put(0, null);
-        tileMap.put(1, new Tile("grass", tileSpritesheet, 2, 2, Tile.TileType.IMMOVABLE));
-        tileMap.put(2, new Tile("dirt", tileSpritesheet, 9, 0, Tile.TileType.IMMOVABLE));
-        tileMap.put(3, new Tile("stone", tileSpritesheet, 6, 5, Tile.TileType.IMMOVABLE));
-        tileMap.put(4, new Tile("log", tileSpritesheet, 4, 4, Tile.TileType.IMMOVABLE));
-        tileMap.put(5, new Tile("rock", tileSpritesheet, 3, 5, Tile.TileType.PUSHABLE));
-        Tile rampTile = new Tile("rightRamp", tileSpritesheet, 12, 0, Tile.TileType.PUSHABLE);
-        rampTile.addType(Tile.TileType.CLIMBABLE);
-        tileMap.put(6, rampTile);
-        tileMap.put(7, new Tile("coin", coinSpritesheet, 0, 0, 8, Tile.TileType.COIN));
-
-        initPushables();
-        initClimbables();
-        coinsCollected = 0;
-        coinEffects = new ArrayList<>();
-    }
-    public BufferedImage getCoinCollectSpritesheet() {
-        return coinCollectSpritesheet;
     }
 
-    // Scans the board for PUSHABLE tiles and creates one live Pushable for each,
-    // on its cell. The board marker is left in place so rendering and future
-    // pushes stay in sync with the block's logical cell.
-    private void initPushables() {
-        pushables = new ArrayList<>();
-        Level level = getCurLevel();
-        for (int x = 0; x < level.getXDim(); x++) {
-            for (int y = 0; y < level.getYDim(); y++) {
-                for (int z = 0; z < level.getZDim(); z++) {
-                    int id = level.tileAt(x, y, z);
-                    Tile t = tileMap.get(id);
-                    if (t != null && t.containsType(Tile.TileType.PUSHABLE)) {
-                        pushables.add(new Pushable(id, x, y, z));
-                    }
-                }
+    /**
+     * Maps a level-file tile CODE to a fresh Tile instance for cell (x,y,z). This is the
+     * one place that knows the numeric vocabulary of the level format; everything
+     * downstream deals in Tile objects and their behaviour, not codes.
+     */
+    private Tile makeTile(int code, int x, int y, int z) {
+        switch (code) {
+            case 0:
+                return EmptyTile.INSTANCE; // shared flyweight; its grid cell is unused
+            case 1:
+                return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z);
+            case 2:
+                return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z);
+            case 3:
+                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z);
+            case 4:
+                return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z);
+            case 5:
+                return new PushableTile("rock", tileSpritesheet, 3, 5, x, y, z);
+            case 6: {
+                // rightRamp: pushable AND climbable. Enterable from +x side, teleports
+                // the climber by (-1,0,+1) (up toward -x).
+                boolean[] sides = {false, false, true, false}; // {-x,-y,+x,+y}
+                return new RampTile("rightRamp", tileSpritesheet, 12, 0, x, y, z,
+                        sides, -1, 0, 1);
             }
+            case 7:
+                return new CoinTile("coin", coinSpritesheet, 0, 0, 8, x, y, z);
+            default:
+                throw new IllegalStateException("No tile defined for code " + code
+                        + " at (" + x + ", " + y + ", " + z + ")");
         }
     }
-    private void initClimbables() {
+
+    // Scans the grid once after parsing to collect the pushable/climbable references.
+    private void initLiveLists() {
+        pushables = new ArrayList<>();
         climbables = new ArrayList<>();
         Level level = getCurLevel();
         for (int x = 0; x < level.getXDim(); x++) {
             for (int y = 0; y < level.getYDim(); y++) {
                 for (int z = 0; z < level.getZDim(); z++) {
-                    int id = level.tileAt(x, y, z);
-                    Tile t = tileMap.get(id);
-                    if (t != null && t.containsType(Tile.TileType.CLIMBABLE)) {
-                        switch (tileMap.get(id).name()) {
-                            case "leftRamp":
-                                climbables.add(new Climbable(id, x, y, z, 
-                                    new boolean[] {true, false, false, false}, 
-                                    1, 0, 1));
-                                break;
-                            case "rightRamp":
-                                climbables.add(new Climbable(id, x, y, z, 
-                                    new boolean[] {false, false, true, false}, 
-                                    -1, 0, 1
-                                ));    
-                                break;
-                            case "upRamp":
-                                climbables.add(new Climbable(id, x, y, z,
-                                    new boolean[] {false, true, false, false},
-                                    0, 1, 1 
-                                ));
-                                break;
-                            case "downRamp":
-                                climbables.add(new Climbable(id, x, y, z,
-                                    new boolean[] {false, false, false, true},
-                                    0, -1, 1
-                                ));
-                                break;
-                        }
+                    Tile t = level.tileAt(x, y, z);
+                    if (t.isPushable()) {
+                        pushables.add((PushableTile) t);
+                    }
+                    if (t.isClimbable()) {
+                        climbables.add((RampTile) t);
                     }
                 }
             }
         }
     }
-    public HashMap<Integer, Tile> getTileMap() {
-        return tileMap;
-    }
+
     public void setPanel(GamePanel panel) {
         this.panel = panel;
     }
     public GamePanel getPanel() {
         return panel;
     }
+    @Override
+    public GamePanel panel() {
+        return panel;
+    }
+
     public Input getInput() {
         return input;
     }
+
     public Player getPlayer() {
         return player;
     }
+    @Override
+    public Player player() {
+        return player;
+    }
+
     public Camera getCamera() {
         return camera;
     }
+    @Override
+    public Camera camera() {
+        return camera;
+    }
+
     public double getDt() {
         return dt;
     }
-    // Debug accessors: the live lists of pushable/climbable objects so the
-    // Debugger can inspect them.
-    public ArrayList<Pushable> getPushables() {
+    @Override
+    public double dt() {
+        return dt;
+    }
+
+    // Debug accessors: the live lists so the Debugger can inspect them.
+    public ArrayList<PushableTile> getPushables() {
         return pushables;
     }
-    public ArrayList<Climbable> getClimbables() {
+    public ArrayList<RampTile> getClimbables() {
         return climbables;
     }
     public int getCoinsCollected() {
@@ -204,35 +216,35 @@ public class Game {
             timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
             frame++;
         }
-        for (int i = 0; i < coinEffects.size(); i++) {
-            CoinEffect effect = coinEffects.get(i);
-            effect.addDt(dt);
-            if (effect.getT() > 1) {
-                coinEffects.remove(i--);
-                getCurLevel().set(effect.getGridX(), effect.getGridY(), effect.getGridZ(), 0);
+
+        // Advance every animated tile: sliding blocks and rising coins.
+        for (PushableTile p : pushables) {
+            p.update(this);
+        }
+        for (int i = 0; i < collectingCoins.size(); i++) {
+            CoinTile coin = collectingCoins.get(i);
+            coin.update(this);
+            if (coin.isFinished()) {
+                collectingCoins.remove(i--);
+                // The coin has fully collected: free its cell (its object is dropped).
+                setCell(coin.getGridX(), coin.getGridY(), coin.getGridZ(), EmptyTile.INSTANCE);
             }
         }
 
-        // Advance every pushable's visual push animation.
-        for (Pushable p : pushables) {
-            p.update(dt, player.speed);
-        }
         // Advance the player's in-progress hop (if any).
         player.update();
-        // If a deferred (-x/-y) push was sliding the player here and it has now
-        // landed, commit that whole block chain in one atomic step (logical cells,
-        // board, climbables) before we read any positions again below.
+        // If a deferred (-x/-y) push was sliding the player here and it has now landed,
+        // commit that whole block chain in one atomic step before reading positions again.
         if (pendingDeferredChain != null && !player.isBusy()) {
             commitDeferredChain();
         }
-        // Once the player is resting on a tile, a held direction key may start
-        // the next hop, gated by tile-based collision and pushing.
+        // Once the player is resting on a tile, a held direction key may start the next
+        // hop, gated by the destination tile's own canEnter/enter behaviour.
         tryStartHop();
         // If the player is now idle and nothing solid is beneath it, fall.
         applyGravity();
-        // If the player has come to rest on a coin, remove it from the board and
-        // count it (done last so the player's logical cell is settled).
-        collectCoins();
+        // Fire the rest effect (coins) for whatever the player has come to rest on.
+        arrivalEffect();
 
         camera.setX(player.getX());
         camera.setY(player.getY());
@@ -245,14 +257,27 @@ public class Game {
     public double getTimeSinceFrameUpdate() {
         return timeSinceFrameUpdate;
     }
-    public int getFrame() {
+
+    @Override
+    public int frame() {
         return frame;
     }
-    // When the player is idle (snapped to a tile center), consult this frame's
-    // input and, if the destination tile is legal, begin a single-tile hop along
-    // exactly one axis. Priority is horizontal (x, then y) then vertical, which
-    // matches Input's guarantee that at most one axis is nonzero. Vertical hops
-    // (Q/E) change height and are always allowed (no collision on that axis).
+
+    @Override
+    public double playerSpeed() {
+        return player.speed;
+    }
+
+    @Override
+    public BufferedImage coinCollectSpritesheet() {
+        return coinCollectSpritesheet;
+    }
+
+    // When the player is idle (snapped to a tile center), consult this frame's input
+    // and, if the destination tile allows it, begin a single-tile hop along exactly one
+    // axis. Priority is horizontal (x, then y) then vertical. The DESCENT rule (stepping
+    // back down a ramp whose top the player is standing on) spans two cells, so it lives
+    // here; everything else about entering a cell is that tile's own canEnter/enter.
     private void tryStartHop() {
         if (player.isBusy()) {
             return;
@@ -274,68 +299,55 @@ public class Game {
         int tx = player.getGridX() + gx;
         int ty = player.getGridY() + gy;
         int tz = player.getGridZ();
-        // Climbables take priority over pushing: if the tile in front is a
-        // climbable the player may climb (or descend) through it and the tile it
-        // would teleport onto is passable, perform that teleport (rendered as the
-        // walk-up-and-over / walk-down-and-back lerp). Otherwise fall through to
-        // the normal push/collision check, so a ramp entered from a non-climbable
-        // side behaves like any other pushable block.
-        if (tryStartClimb(tx, ty, tz, gx, gy)) {
+        if (!inBounds(tx, ty, tz)) {
             return;
         }
-        if (canStepInto(tx, ty, tz)) {
-            player.startHop(gx, gy, 0);
+        // DESCEND first: the player stands on a ramp's top and is stepping back toward
+        // its column. That ramp is NOT the tile at (tx,ty,tz) (which is the open cell
+        // above the ramp), so it cannot decide this move itself.
+        if (tryStartDescent(tx, ty, gx, gy)) {
+            return;
+        }
+        Tile target = tileAt(tx, ty, tz);
+        if (target.canEnter(this, gx, gy)) {
+            target.enter(this, gx, gy);
         }
     }
 
-    // Attempts a climb through a CLIMBABLE tile in the cell the player is moving
-    // into at (tx, ty, tz) from direction (gx, gy) (the signed unit pressed).
-    //
-    // ASCEND — the climbable is IN the target cell. The player sits at
-    // (tx-gx, ty-gy), so its side RELATIVE to the climbable is (-gx, -gy); the
-    // climb is allowed when canEnter opens that side, teleporting by the tile's
-    // (+offsets) up to (climbable + offsets).
-    //
-    // DESCEND — the player is standing on a ramp's TOP, i.e. one cell above the
-    // climbable (raised by its teleport z), so the climbable is NOT in the target
-    // cell. It is the climbable whose ascent would have landed exactly where the
-    // player now stands (climbableCell + offsets == playerCell). Pressing toward
-    // that column reverses the climb: teleport by the NEGATED offsets, lerping the
-    // player back down the way it came up. Gated on the same canEnter side the
-    // ascent used, so descent is the precise mirror of a legal ascent.
-    //
-    // Either branch succeeds only if its destination cell is in bounds and free of
-    // walls/blocks. Returns true if a climb/descend started; false otherwise so the
-    // caller proceeds to normal push/collision.
-    private boolean tryStartClimb(int tx, int ty, int tz, int gx, int gy) {
-        // Ascend: climbable occupies the cell directly in front of the player.
-        Climbable up = climbableAt(tx, ty, tz);
-        if (up != null && up.enterableFrom(-gx, -gy)
-                && startClimbIfOpen(up, gx, gy,
-                        up.getTeleportXOff(), up.getTeleportYOff(), up.getTeleportZOff())) {
-            return true;
+    // Attempts a descent from the player's current cell back down the ramp in column
+    // (tx,ty). Returns true if the descent (rendered as walking back down the ramp)
+    // started. The ramp whose ascent would land exactly where the player now stands is
+    // the one being descended; it must be enterable from the same side the ascent used
+    // (mirrored), and the base cell it returns to must be open.
+    private boolean tryStartDescent(int tx, int ty, int gx, int gy) {
+        RampTile down = climbableAscendedFrom(tx, ty);
+        if (down == null
+                || !down.enterableFrom(-down.getTeleportXOff(), -down.getTeleportYOff())) {
+            return false;
         }
-        // Descend: climbable is below the target column; the player rests on its
-        // ascent-destination and is stepping back toward it.
-        Climbable down = climbableAscendedFrom(tx, ty);
-        if (down != null && down.enterableFrom(-down.getTeleportXOff(), -down.getTeleportYOff())
-                && startClimbIfOpen(down, gx, gy,
-                        -down.getTeleportXOff(), -down.getTeleportYOff(), -down.getTeleportZOff())) {
-            return true;
+        int ox = -down.getTeleportXOff();
+        int oy = -down.getTeleportYOff();
+        int oz = -down.getTeleportZOff();
+        // Landing cell is player.cell + (gx+ox, gy+oy, oz), the same endpoint formula
+        // Player.startClimb walks. Must be in bounds and free of any solid tile/block.
+        int dx = player.getGridX() + gx + ox;
+        int dy = player.getGridY() + gy + oy;
+        int dz = player.getGridZ() + oz;
+        if (!inBounds(dx, dy, dz) || isSolidAt(dx, dy, dz)) {
+            return false;
         }
-        return false;
+        player.startClimb(gx, gy, ox, oy, oz);
+        return true;
     }
 
-    // The climbable whose ascent would place the player at the player's CURRENT
-    // cell, given the player is pressing toward column (tx, ty). Matches a
-    // climbable occupying that column whose cell + teleport offsets equals the
-    // player's grid cell (so the player is standing on its top, able to climb down).
-    // Returns null if none.
-    private Climbable climbableAscendedFrom(int tx, int ty) {
+    // The ramp whose ASCENT would place the player at the player's CURRENT cell, given
+    // it occupies column (tx,ty) and the player is resting on its top. Returns null if
+    // none (so the player is not standing atop a ramp in that column).
+    private RampTile climbableAscendedFrom(int tx, int ty) {
         int px = player.getGridX();
         int py = player.getGridY();
         int pz = player.getGridZ();
-        for (Climbable c : climbables) {
+        for (RampTile c : climbables) {
             if (c.getGridX() == tx && c.getGridY() == ty
                     && c.getGridX() + c.getTeleportXOff() == px
                     && c.getGridY() + c.getTeleportYOff() == py
@@ -346,185 +358,65 @@ public class Game {
         return null;
     }
 
-    // Begins a climb path (see Player.startClimb) with entry direction (gx, gy) and
-    // signed teleport offsets (ox, oy, oz), but only if the cell the player will
-    // actually LAND on is in bounds and free of walls/blocks. Returns true if the
-    // climb started.
-    //
-    // The landing cell is derived from the SAME endpoint formula Player.startClimb
-    // walks to — player's current cell plus (gx + ox, gy + oy, oz) — so the check
-    // stays correct for both directions:
-    //   * ASCENT: the player starts beside the climbable at its base, so the
-    //     endpoint equals climbableCell + (ox, oy, oz) (the top), as before.
-    //   * DESCENT: the player starts on the climbable's top and ox/oy/oz are the
-    //     NEGATED offsets, so the endpoint lands back on the side cell at the
-    //     climbable's BASE height. Validating against climbableCell + offsets here
-    //     would wrongly test a cell one level too low (often out of bounds), which
-    //     is why descent used to be silently rejected.
-    private boolean startClimbIfOpen(Climbable c, int gx, int gy, int ox, int oy, int oz) {
-        int dx = player.getGridX() + gx + ox;
-        int dy = player.getGridY() + gy + oy;
-        int dz = player.getGridZ() + oz;
-        if (!inBounds(dx, dy, dz) || isImmovable(dx, dy, dz)
-                || pushableAt(dx, dy, dz) != null) {
-            return false;
+    // Resolves a push the destination tile has already validated as legal (via
+    // PushableTile.canEnter). Gathers the full chain of blocks in front of the origin,
+    // then either commits it now (+x/+y, block slides away) or registers a DEFERRED
+    // slide (-x/-y, block slides into the cell the player is leaving) so player and
+    // block never share a cell mid-move; commitDeferredChain finishes the deferred one
+    // the frame the player lands.
+    @Override
+    public void beginPushChain(PushableTile origin, int dirX, int dirY) {
+        int tz = origin.getGridZ();
+        ArrayList<PushableTile> chain = new ArrayList<>();
+        chain.add(origin);
+        int fx = origin.getGridX() + dirX;
+        int fy = origin.getGridY() + dirY;
+        while (isPushableAt(fx, fy, tz)) {
+            chain.add((PushableTile) tileAt(fx, fy, tz));
+            fx += dirX;
+            fy += dirY;
         }
-        player.startClimb(gx, gy, ox, oy, oz);
-        return true;
+        if (dirX < 0 || dirY < 0) {
+            for (PushableTile p : chain) {
+                p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
+            }
+            pendingDeferredChain = chain;
+        } else {
+            shiftChainNow(chain, dirX, dirY, tz);
+        }
     }
 
-    // The climbable whose logical cell is (x, y, z), or null if none.
-    private Climbable climbableAt(int x, int y, int z) {
-        for (Climbable c : climbables) {
-            if (c.getGridX() == x && c.getGridY() == y && c.getGridZ() == z) {
-                return c;
-            }
-        }
-        return null;
-    }
-
-    // True if the player may hop from its current cell into cell (tx, ty, tz).
-    // Side effects when the destination holds a pushable: the block's grid cell
-    // and the level board marker update IMMEDIATELY and the block starts a visual
-    // lerp, but only if the cell beyond it (continuing in the same direction) is
-    // open. A wall, the board edge, or another block behind the pushed one
-    // prevents the move (so a stuck block behaves like a wall). A single push
-    // moves exactly one block by one tile (no chain pushing).
-    private boolean canStepInto(int tx, int ty, int tz) {
-        Level level = getCurLevel();
-        if (!inBounds(tx, ty, tz)) {
-            return false;
-        }
-        Pushable block = pushableAt(tx, ty, tz);
-        if (block != null) {
-            int dirX = tx - player.getGridX();
-            int dirY = ty - player.getGridY();
-            int fx = tx + dirX;
-            int fy = ty + dirY;
-            ArrayList<Pushable> others = new ArrayList<>();
-            while (true) {
-                if (!inBounds(fx, fy, tz) || isImmovable(fx, fy, tz)) {
-                    return false;
-                }
-                Pushable o = pushableAt(fx, fy, tz);
-                if (o != null) {
-                    others.add(o);
-                    fx += dirX;
-                    fy += dirY;
-                } else 
-                    break;
-            }
-            // Accept the push. The whole chain (the first block plus any blocks it
-            // shoves) shifts one cell along the direction. Whether it commits now
-            // or later depends on the direction (see pendingDeferredChain):
-            //   • +x / +y  : the block slides AWAY from the player, so commit the
-            //     logical cell + board immediately (startHop is non-deferred too).
-            //   • -x / -y  : the block slides toward the cell the player is leaving;
-            //     start each block on a DEFERRED slide (logical stays at source) and
-            //     register the chain so commitDeferredChain resolves it — board,
-            //     logical cells, and climbable twins — the frame the player lands.
-            ArrayList<Pushable> chain = new ArrayList<>();
-            chain.add(block);
-            chain.addAll(others);
-            if (dirX < 0 || dirY < 0) {
-                for (Pushable p : chain) {
-                    p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
-                }
-                pendingDeferredChain = chain;
-            } else {
-                shiftChainNow(chain, dirX, dirY, tz);
-            }
-            return true;
-        }
-        return !isImmovable(tx, ty, tz);
-    }
-
-    // Completes a deferred push: advances every block in the chain from its source
-    // to its target, rewrites the board, and slides each block's climbable twin in
-    // lockstep. Called the frame the pushing player lands. We mirror the immediate
-    // (+x/+y) rewrite exactly: first zero every source cell, then commit each block
-    // and stamp its OWN tileId at its NEW cell, iterating near-to-far so a
-    // destination is always written after it was cleared.
+    // Completes a deferred push: advances every block in the chain to its target cell and
+    // rewrites the grid. Called the frame the pushing player lands.
     private void commitDeferredChain() {
-        ArrayList<Pushable> chain = pendingDeferredChain;
+        ArrayList<PushableTile> chain = pendingDeferredChain;
         pendingDeferredChain = null;
         shiftChainNow(chain, 0, 0, 0);
     }
 
-    // Shared board/logical rewrite for an accepted push chain. For the immediate
-    // path (dirX/dirY nonzero) each block is snapped forward via pushTo; for the
-    // deferred commit (dirX=dirY=0) each block's slide target is already set, so we
-    // commit it. Either way the board is rewritten near-to-far and any climbable
-    // riding on a moved block is slid to the block's new cell.
-    private void shiftChainNow(ArrayList<Pushable> chain, int dirX, int dirY, int tz) {
-        Level level = getCurLevel();
-        for (Pushable p : chain) {
-            level.set(p.getGridX(), p.getGridY(), p.getGridZ(), 0);
+    // Shared grid rewrite for an accepted push chain. For the immediate path (dir nonzero)
+    // each block snaps forward via pushTo; for the deferred commit (dir 0) each block's
+    // slide target is already set, so we commit it. Either way the grid is rewritten
+    // near-to-far: clear every source cell first, then place each (moved) block at its
+    // NEW cell. Because the object itself is the cell, relocating the reference keeps the
+    // climbable identity of a moved ramp perfectly in sync — no twin bookkeeping.
+    private void shiftChainNow(ArrayList<PushableTile> chain, int dirX, int dirY, int tz) {
+        for (PushableTile p : chain) {
+            setCell(p.getGridX(), p.getGridY(), p.getGridZ(), EmptyTile.INSTANCE);
         }
-        for (Pushable p : chain) {
-            int oldX = p.getGridX(), oldY = p.getGridY(), oldZ = p.getGridZ();
+        for (PushableTile p : chain) {
             if (dirX != 0 || dirY != 0) {
-                p.pushTo(oldX + dirX, oldY + dirY, tz);
+                p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
             } else {
                 p.commit();
             }
-            level.set(p.getGridX(), p.getGridY(), p.getGridZ(), p.getTileId());
-            // A ramp is BOTH pushable and climbable and lives in both lists. When
-            // its block moves, slide the matching climbable along (looked up by the
-            // block's OLD cell) so the teleport entry keeps tracking the tile.
-            Climbable co = climbableAt(oldX, oldY, oldZ);
-            if (co != null) {
-                co.setGridPosition(p.getGridX(), p.getGridY(), p.getGridZ());
-            }
+            setCell(p.getGridX(), p.getGridY(), p.getGridZ(), p);
         }
     }
 
-    // Whether the tile in cell (x, y, z) is an IMMOVABLE type (a wall). Cells off
-    // the board are treated as blocking so the player cannot leave the level.
-    private boolean isImmovable(int x, int y, int z) {
-        if (!inBounds(x, y, z)) {
-            return true;
-        }
-        Tile t = tileMap.get(getCurLevel().tileAt(x, y, z));
-        return t != null && t.containsType(Tile.TileType.IMMOVABLE);
-    }
-
-    // The live pushable whose logical cell is (x, y, z), or null if none.
-    public Pushable pushableAt(int x, int y, int z) {
-        for (Pushable p : pushables) {
-            if (p.getGridX() == x && p.getGridY() == y && p.getGridZ() == z) {
-                return p;
-            }
-        }
-        return null;
-    }
-
-    private boolean inBounds(int x, int y, int z) {
-        Level level = getCurLevel();
-        return x >= 0 && x < level.getXDim()
-                && y >= 0 && y < level.getYDim()
-                && z >= 0 && z < level.getZDim();
-    }
-
-    // True if the cell (x, y, z) can hold the player standing in the cell
-    // directly above it: it contains an IMMOVABLE tile or a live Pushable block.
-    // Empty air and out-of-bounds cells are not support.
-    private boolean isSupport(int x, int y, int z) {
-        if (!inBounds(x, y, z)) {
-            return false;
-        }
-        if (pushableAt(x, y, z) != null) {
-            return true;
-        }
-        Tile t = tileMap.get(getCurLevel().tileAt(x, y, z));
-        return t != null && t.containsType(Tile.TileType.IMMOVABLE);
-    }
-
-    // Gravity. When the player is idle and nothing solid is directly beneath it,
-    // drop it straight down the column to rest on top of the next solid block
-    // below. The player's gridZ snaps to the landing cell immediately and renderZ
-    // lerps at constant speed (Player.startFall). If no solid cell exists anywhere
-    // beneath the player, throw: the level has no floor to catch it (yet).
+    // Gravity. When the player is idle and nothing solid is directly beneath it, drop it
+    // straight down the column to rest on top of the next solid block below. Throws if no
+    // solid cell exists anywhere beneath (the level has no floor to catch it — yet).
     private void applyGravity() {
         if (player.isBusy()) {
             return;
@@ -532,7 +424,7 @@ public class Game {
         int gx = player.getGridX();
         int gy = player.getGridY();
         for (int k = player.getGridZ() - 1; k >= 0; k--) {
-            if (isSupport(gx, gy, k)) {
+            if (isSolidAt(gx, gy, k)) {
                 int drop = player.getGridZ() - (k + 1);
                 if (drop > 0) {
                     player.startFall(drop);
@@ -545,61 +437,93 @@ public class Game {
                         + "beneath it (gridZ=" + player.getGridZ() + ").");
     }
 
-    // When the player is at rest on a COLLECTABLE "coin" tile, remove that tile
-    // from the level board (set its cell to empty) and increment coinsCollected.
-    // Only runs while the player is idle so a coin is collected once, on arrival,
-    // rather than mid-hop.
-    private void collectCoins() {
+    // Fires the rest effect for the tile the player is currently resting on. Called only
+    // when idle, so a coin collects once on arrival (or after a fall-land), and CoinTile's
+    // own guard prevents re-counting while its effect plays.
+    private void arrivalEffect() {
         if (player.isBusy()) {
             return;
         }
-        Level level = getCurLevel();
-        int x = player.getGridX();
-        int y = player.getGridY();
-        int z = player.getGridZ();
-        Tile t = tileMap.get(level.tileAt(x, y, z));
-        // The board cell is intentionally left as COIN until the collect effect
-        // finishes (so the sprite can render), which means this runs every idle
-        // frame the coin sits here. Only count/spawn ONCE by requiring no effect
-        // is already in flight on this cell.
-        if (t != null && t.name().equals("coin") && getCoinEffect(x, y, z) == null) {
-            coinsCollected++;
-            coinEffects.add(new CoinEffect(frame % t.getNumFrames(), x, y, z));
-        }
-    }
-    public CoinEffect getCoinEffect(int x, int y, int z) {
-        for (CoinEffect e : coinEffects)
-            if (e.getGridX() == x && e.getGridY() == y && e.getGridZ() == z)
-                return e;
-        return null;
+        tileAt(player.getGridX(), player.getGridY(), player.getGridZ()).onArrive(this);
     }
 
-    public ArrayList<CoinEffect> getCoinEffects() {
-        return coinEffects;
+    @Override
+    public Level level() {
+        return getCurLevel();
     }
 
     public Level getCurLevel() {
         return levels.get(curlevelI);
     }
 
+    // --- GameContext world queries (bounds-safe) ---
+    @Override
+    public boolean inBounds(int x, int y, int z) {
+        Level level = getCurLevel();
+        return x >= 0 && x < level.getXDim()
+                && y >= 0 && y < level.getYDim()
+                && z >= 0 && z < level.getZDim();
+    }
+
+    @Override
+    public Tile tileAt(int x, int y, int z) {
+        return getCurLevel().tileAt(x, y, z);
+    }
+
+    @Override
+    public boolean isSolidAt(int x, int y, int z) {
+        return !inBounds(x, y, z) || tileAt(x, y, z).isSolid();
+    }
+
+    @Override
+    public boolean isWallAt(int x, int y, int z) {
+        return !inBounds(x, y, z) || tileAt(x, y, z).isWall();
+    }
+
+    @Override
+    public boolean isPushableAt(int x, int y, int z) {
+        return inBounds(x, y, z) && tileAt(x, y, z).isPushable();
+    }
+
+    @Override
+    public void setCell(int x, int y, int z, Tile tile) {
+        getCurLevel().set(x, y, z, tile);
+    }
+
+    @Override
+    public void startPlayerHop(int dirX, int dirY, int dirZ) {
+        player.startHop(dirX, dirY, dirZ);
+    }
+
+    @Override
+    public void startPlayerClimb(int entryX, int entryY, int offX, int offY, int offZ) {
+        player.startClimb(entryX, entryY, offX, offY, offZ);
+    }
+
+    @Override
+    public void addCollectingCoin(CoinTile coin) {
+        collectingCoins.add(coin);
+    }
+
+    @Override
+    public void incrementCoins() {
+        coinsCollected++;
+    }
+
+    // --- Level loading ---
     private void readLevels() {
         Path dir = Paths.get("levels");
         if (!Files.isDirectory(dir)) {
             throw new IllegalStateException("levels directory does not exist: "
                     + dir.toAbsolutePath());
         }
-
-        // Any failure while listing the directory or parsing a level is fatal:
-        // the exception propagates out and stops the program.
         try (Stream<Path> files = Files.list(dir)) {
-            // Sort by the integer in each "leveln.txt" name, lowest n first.
             List<Path> levelFiles = files
                     .filter(Files::isRegularFile)
                     .sorted(Comparator.comparingInt(Game::levelNumber))
                     .toList();
-
             for (Path file : levelFiles) {
-                if (file.toString().substring(7).startsWith("level")) {
+                if (file.getFileName().toString().startsWith("level")) {
                     levels.add(parseLevel(file));
                 }
             }
@@ -609,8 +533,6 @@ public class Game {
         }
     }
 
-    // Every level file is named "leveln.txt", so the number n starts at index 5
-    // of the file name (right after "level") and runs to the end, minus ".txt".
     private static int levelNumber(Path file) {
         String name = file.getFileName().toString();
         try {
@@ -620,7 +542,7 @@ public class Game {
         }
     }
 
-    // Parses a single level file into a level object
+    // Parses a single level file into a Level whose board is a grid of Tile objects.
     private Level parseLevel(Path file) {
         List<String> lines;
         try {
@@ -629,14 +551,13 @@ public class Game {
             throw new UncheckedIOException("Could not read level file: "
                     + file.toAbsolutePath(), e);
         }
-        if (lines.size() < 3)   
+        if (lines.size() < 3)
             throw new IllegalStateException("Level file " + file.toAbsolutePath() + " is missing metadata");
         if (lines.isEmpty() || lines.get(0).trim().isEmpty()) {
             throw new IllegalStateException("Level file " + file.toAbsolutePath()
                     + " is missing its dimension header.");
         }
 
-        // First line holds the grid dimensions "x y z".
         int[] dims = new int[3];
         int[] start = new int[3];
         int[] end = new int[3];
@@ -655,21 +576,17 @@ public class Game {
             }
         }
 
-        int[][][] board = new int[dims[0]][dims[1]][dims[2]];
+        Tile[][][] board = new Tile[dims[0]][dims[1]][dims[2]];
 
-        // Remaining lines are z-level blocks separated by blank lines, ordered
-        // from the lowest z to the highest. A blank line advances to the next z.
         int currentZ = 0;
         int currentY = 0;
         for (int i = 4; i < lines.size(); i++) {
             String line = lines.get(i);
-
             if (line.trim().isEmpty()) {
                 currentY = 0;
                 currentZ++;
                 continue;
             }
-
             if (currentZ >= dims[2]) {
                 throw new IllegalStateException("Level file " + file.toAbsolutePath()
                         + " declares z=" + dims[2] + " but contains more z-levels.");
@@ -679,15 +596,14 @@ public class Game {
                         + " declares y=" + dims[1] + " but contains more rows in z-level "
                         + currentZ + ".");
             }
-
-            String[] tokens = line.trim().split("\\s+"); // allows for multiple spaces between tiles
+            String[] tokens = line.trim().split("\\s+");
             if (tokens.length < dims[0]) {
                 throw new IllegalStateException("Level file " + file.toAbsolutePath()
                         + " declares x=" + dims[0] + " but row has only " + tokens.length
                         + " value(s) in z-level " + currentZ + ", row " + currentY + ".");
             }
             for (int xx = 0; xx < dims[0]; xx++) {
-                board[xx][currentY][currentZ] = Integer.parseInt(tokens[xx]);
+                board[xx][currentY][currentZ] = makeTile(Integer.parseInt(tokens[xx]), xx, currentY, currentZ);
             }
             currentY++;
         }
