@@ -69,7 +69,7 @@ public class Debugger implements Runnable {
                     return;
                 }
                 printSlice("z = " + index, yDim, xDim,
-                        (c, r) -> level.tileAt(c, r, index));
+                        (c, r) -> label(level.tileAt(c, r, index)));
                 break;
             case "y":
                 if (!inRange(index, yDim)) {
@@ -77,7 +77,7 @@ public class Debugger implements Runnable {
                     return;
                 }
                 printSlice("y = " + index, zDim, xDim,
-                        (c, r) -> level.tileAt(c, index, r));
+                        (c, r) -> label(level.tileAt(c, index, r)));
                 break;
             case "x":
                 if (!inRange(index, xDim)) {
@@ -85,7 +85,7 @@ public class Debugger implements Runnable {
                     return;
                 }
                 printSlice("x = " + index, zDim, yDim,
-                        (c, r) -> level.tileAt(index, c, r));
+                        (c, r) -> label(level.tileAt(index, c, r)));
                 break;
             default:
                 IO.println("Error: dim must be x, y, or z: " + parts[1]);
@@ -93,18 +93,23 @@ public class Debugger implements Runnable {
         }
     }
 
-    // Prints a header followed by a grid of tile ids. cell(col, row) supplies the
-    // value at each position. Columns are right-aligned to the widest id.
+    // Short label for a board cell: empty renders as "." to keep mostly-empty levels
+    // readable; every other tile shows its name.
+    private static String label(Tile t) {
+        return (t == null || t instanceof EmptyTile) ? "." : t.name();
+    }
+
+    // Prints a header followed by a grid of tile labels. cell(col, row) supplies the
+    // value at each position. Columns are right-aligned to the widest label.
     private void printSlice(String header, int rows, int cols, TileCell cell) {
-        // Compute the maximum tile value so we can pick a consistent column width.
-        int max = 0;
+        // Compute the widest label so we can pick a consistent column width.
+        int width = 1;
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
-                max = Math.max(max, cell.get(c, r));
+                width = Math.max(width, cell.get(c, r).length());
             }
         }
-        int width = Integer.toString(max).length();
-        String fmt = "%" + width + "d";
+        String fmt = "%" + width + "s";
         IO.println(header + ":");
         for (int r = 0; r < rows; r++) {
             StringBuilder sb = new StringBuilder();
@@ -134,6 +139,6 @@ public class Debugger implements Runnable {
 
     @FunctionalInterface
     private interface TileCell {
-        int get(int col, int row);
+        String get(int col, int row);
     }
 }
