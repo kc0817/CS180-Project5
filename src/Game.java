@@ -66,9 +66,7 @@ public class Game implements GameContext {
     // Makes onArrive a one-shot-per-arrival instead of a per-frame rest poll.
     private boolean restNotified;
 
-    private long prevNanos;
     private double dt;
-    private long desiredDtNanos;
     private int frame; // global animation frame for all animatable tiles
     private double timeSinceFrameUpdate;
 
@@ -76,10 +74,7 @@ public class Game implements GameContext {
     private BufferedImage coinSpritesheet;
     private BufferedImage coinCollectSpritesheet;
 
-    public Game(int FPS) {
-        this.desiredDtNanos = (long) (1e9 / FPS);
-        this.prevNanos = System.nanoTime();
-
+    public Game() {
         loadSprites();
 
         levels = new ArrayList<>();
@@ -219,19 +214,13 @@ public class Game implements GameContext {
         return collectingCoins;
     }
 
-    public void run() {
-        while (true) {
-            update();
-        }
-    }
-    private void update() {
-        long curNanos = System.nanoTime();
-        long dtNanos = curNanos - prevNanos;
-        if (dtNanos < desiredDtNanos) {
-            return;
-        }
-        dt = dtNanos / 1e9;
-        prevNanos = curNanos;
+    // Advances the simulation by exactly one frame's worth of time. Pure step: it
+    // integrates state for the supplied dt and does NOT own the clock, the target frame
+    // rate, or repainting — the Supervisor paces the calls, measures dt, and triggers the
+    // paint. (The self-running run() loop and nanoTime gating that used to live here have
+    // moved into Supervisor.)
+    public void update(double dt) {
+        this.dt = dt;
 
         timeSinceFrameUpdate += dt;
         if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
@@ -255,9 +244,6 @@ public class Game implements GameContext {
             camera.setX(player.getX());
             camera.setY(player.getY());
             camera.setZ(player.getZ());
-            if (panel != null) {
-                panel.repaint();
-            }
             return;
         }
 
@@ -298,9 +284,6 @@ public class Game implements GameContext {
         camera.setX(player.getX());
         camera.setY(player.getY());
         camera.setZ(player.getZ());
-        if (panel != null) {
-            panel.repaint();
-        }
     }
 
     public double getTimeSinceFrameUpdate() {

@@ -26,10 +26,12 @@ public class GamePanel extends JPanel {
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
     public static final double restartLerpTime = 1, restartWaitTime = 2, restartTextFadeRatio = .3;
+    private Supervisor supervisor;
     private Game game;
 
-    public GamePanel(Game game) {
-        this.game = game;
+    public GamePanel(Supervisor supervisor) {
+        this.supervisor = supervisor;
+        this.game = supervisor.getGame();
         // A JPanel only receives KeyEvents when it is focusable and focused,
         // so opt in and grab focus for the WASD controls below.
         setFocusable(true);
@@ -93,44 +95,18 @@ public class GamePanel extends JPanel {
         super.paintComponent(g);
         Level level = game.getCurLevel();
         Camera c = game.getCamera();
-        // int z_min = 0, z_max = level.getZDim();
         int z_min = Math.max(0, (int)(c.getZ() - c.getHeight()*16/9.)-1);
         int z_max = Math.min(level.getZDim(), (int)(c.getZ() + c.getHeight()*16/9.)+1);
-        // int y_min = 0;
-        // int y_max = level.getYDim();
-        // Vector2 origin = new Vector2(c.getX(), c.getY());
-        // Grid-space directions of the screen's horizontal and vertical axes.
-        // In spriteGridCoordsToPanelCoords, isoX ∝ (x - y) and isoY ∝ (x + y) with no
-        // √2 term, so these basis vectors must stay UN-normalized: the screen
-        // corner offset is exactly i.mult(width/2).add(j.mult(height)).
-        // Vector2 i = new Vector2(1, -1), j = new Vector2(-1, -1);
-
-        // Vector2 diag = i.mult(c.getWidth()/2.).add(j.mult(c.getHeight())); // from camera to top right of camera frame (expressed in grid coords)
-        // Vector2 topRight = origin.add(diag); 
-        // Vector2 bottomLeft = origin.sub(diag);
-
-        // The player's current tile drives both the depth ordering and the
-        // translucency rule below. Use its integer grid cell so the comparisons
-        // line up with the (x, y, z) tile indices the loops iterate.
+        
         Player player = game.getPlayer();
         int playerX = player.getGridX();
         int playerY = player.getGridY();
         int playerZ = player.getGridZ();
         boolean playerDrawn = false;
 
-        // Collect every visible Drawable into a single list, then draw it back-to-
-        // front. Normal tiles are appended in the loop's (z, y, x) painter order, so
-        // the list is already depth-correct for them. A tile whose customZOrder() is
-        // true is instead inserted into its sorted (ascending zOrder) slot so it lands
-        // in the right depth relative to everything already gathered. The player is
-        // added at the same painter-order point it used to be drawn, and a final
-        // fallback covers the case where it sorts after the last visible tile.
         ArrayList<Drawable> drawables = new ArrayList<>();
 
         for (int z = z_min; z < z_max; z++) {
-            // double zShift = (z - c.getZ()) * tileHeight / 16.0;
-            // int y_min = Math.max(0, (int) Math.floor(topRight.y + zShift)-1);
-            // int y_max = Math.min(level.getYDim(), (int) Math.floor(bottomLeft.y + zShift) + 1);
             double[] topRight = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 + c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 - c.getHeight()/2 * 32 * drawScale), z);
             double[] bottomLeft = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 - c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 + c.getHeight()/2 * 32 * drawScale), z);
             double[] topLeft = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 - c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 - c.getHeight()/2 * 32 * drawScale), z);
@@ -138,13 +114,6 @@ public class GamePanel extends JPanel {
 
             int y_min = Math.max(0, (int)topRight[1]-1);
             int y_max = Math.min(level.getYDim(), (int)(bottomLeft[1])+1);
-            // screenX depends only on (x - y) and screenY (at fixed z) only on (x + y),
-            // so the four screen edges are lines of constant (x - y) or (x + y). The
-            // visible grid region is the parallelogram they bound. For a fixed y:
-            //   left/right edges  ->  x in [leftEdge + y,  rightEdge + y]
-            //   top/bottom edges  ->  x in [topEdge - y,   bottomEdge - y]
-            // Intersecting both pairs tightens every row to its true span, so the
-            // triangular off-screen swaths at all four edges are skipped.
             double leftEdge  = Math.min(topLeft[0] - topLeft[1], bottomLeft[0] - bottomLeft[1]);
             double rightEdge = Math.max(topRight[0] - topRight[1], bottomRight[0] - bottomRight[1]);
             double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
@@ -153,23 +122,12 @@ public class GamePanel extends JPanel {
                 int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 3);
                 int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y, bottomEdge - y)) + 1);
                 for (int x = x_min; x < x_max; x++) {
-                    // Painter's order: the loops sort by (z, y, x) ascending, so
-                    // emit the player just before the first tile that sorts after
-                    // its cell. That way tiles nearer the camera are drawn on top
-                    // of the player and tiles behind it are drawn underneath.
                     if (!playerDrawn && (z > playerZ
                             || (z == playerZ && (y > playerY
                             || (y == playerY && x > playerX))))) {
                         insertSortedByZ(drawables, player);
                         playerDrawn = true;
                     }
-                    // The grid now stores live Tile objects, so each cell contributes
-                    // itself to the draw list. Drawing stays fully polymorphic: a static
-                    // tile uses Tile's default sprite draw, a sliding block animates via
-                    // its own render position, a collecting coin runs its rising/fading
-                    // animation, and an EmptyTile draws nothing. Custom-Z-order tiles are
-                    // woven into their sorted depth slot; every other drawable is appended
-                    // (the loop's (z, y, x) order already matches its depth).
                     Tile tile = level.tileAt(x, y, z);
                     if (tile.customZOrder()) {
                         insertSortedByZ(drawables, tile);
@@ -186,24 +144,13 @@ public class GamePanel extends JPanel {
             playerDrawn = true;
         }
 
-        // Front-to-back: the list is maintained in ascending draw-key (depth) order —
-        // normal tiles were appended in the loops' (z, y, x) order, the player at its
-        // painter-order slot, and every custom-Z tile was inserted into its sorted
-        // position — so a single forward pass paints back-to-front correctly.
         for (Drawable d : drawables) {
             d.draw(g, game);
         }
 
         Graphics2D g2 = (Graphics2D)g;
         Player p = player;
-        // Draw the player's footprint as the isometric unit-square it occupies at
-        // its current height. The four base corners of the tile (rx,ry)-(rx+1,ry+1)
-        // where rx/ry are the continuous tile-corner coords (render center - 0.5),
-        // projected through the same iso transform as tiles at height renderZ, form
-        // the parallelogram (a diamond in screen space). Using renderX/Y/Z instead
-        // of the snapped grid cell makes it slide smoothly during hops and climbs.
-        // double rx = p.getX() - 0.5;
-        // double ry = p.getY() - 0.5;
+        
         double rx = p.getX();
         double ry = p.getY();
         double rz = p.getZ();
@@ -217,13 +164,7 @@ public class GamePanel extends JPanel {
         g2.fillPolygon(px, py, 4);
         g2.setColor(Color.black);
         g2.drawPolygon(px, py, 4);
-
-        // Deferred overlay pass: draw every collecting coin's rising/fading effect on top of
-        // the world (and the player). The world loop skips these coins (see CoinTile.draw),
-        // so this is the only place the collect animation renders; drawing it last guarantees
-        // higher-z tiles painted in later grid passes can't clip it. The tradeoff is the
-        // sparkle also floats over genuinely-foreground tiles, which reads correctly for a
-        // brief rising-fade. See docs/DECISIONS.md.
+        
         for (CoinTile coin : game.getCollectingCoins()) {
             coin.drawCollectEffect(g, game);
         }
@@ -252,16 +193,6 @@ public class GamePanel extends JPanel {
         drawRestartOverlay(g2);
     }
 
-    // The restart transition, drawn over the finished frame. It runs as a single
-    // timeline keyed off game.timeSinceRestart(), in four sequential phases:
-    //   1. WIPE IN  (restartLerpTime): a full-height black rect grows from the left
-    //      edge until it covers the screen.
-    //   2. HOLD     (restartWaitTime): fully black; "Level N" fades in, sits, fades out.
-    //      The text alpha uses restartTextFadeRatio of the hold for each edge fade.
-    //   3. WIPE OUT (restartLerpTime): the rect's LEFT edge sweeps right until the
-    //      screen is clear again.
-    // After the final phase Game's flag is cleared (see Game.update), so this only
-    // draws while the animation is actually in flight.
     private void drawRestartOverlay(Graphics2D g) {
         if (!game.restarting()) {
             return;
