@@ -56,6 +56,11 @@ public class Game implements GameContext {
     // True once the restart wipe has fully covered the screen and we've swapped the
     // player onto the (new) level's start; guards the swap to happen exactly once.
     private boolean restartPlayerReset;
+    // Whether this restart should ADVANCE to the next level (true) or reload the current
+    // one (false). The increment is DEFERRED to respawnAtLevelStart — i.e. the instant the
+    // wipe fully covers the screen — so the outgoing level's tiles stay visible for the
+    // entire wipe-in instead of being swapped the moment restart() is called.
+    private boolean pendingAdvanceLevel;
     // Edge-detection for the per-arrival rest effect: true once onArrive has fired for
     // the cell the player is currently resting on, re-armed whenever the player moves.
     // Makes onArrive a one-shot-per-arrival instead of a per-frame rest poll.
@@ -319,8 +324,11 @@ public class Game implements GameContext {
 
     @Override
     public void restart(boolean success) {
-        if (success)
-            curLevelI = (curLevelI+1) % levels.size();
+        // Don't change curLevelI here: doing so would make getCurLevel() return the NEXT
+        // level while paintComponent is still drawing the wipe-in, so the current level's
+        // tiles would disappear before the black rectangle covers them. Just record the
+        // intent; respawnAtLevelStart performs the advance once the screen is fully black.
+        pendingAdvanceLevel = success;
         restarting = true;
         timeSinceRestart = 0;
         restartPlayerReset = false;
@@ -328,8 +336,13 @@ public class Game implements GameContext {
 
     // Snap the player onto the current level's start cell and refresh the live tile
     // lists so they reference the (possibly new) level. Called from update() the instant
-    // the restart wipe fully covers the screen, so the swap is invisible.
+    // the restart wipe fully covers the screen, so the swap is invisible. Advancing the
+    // level index happens here too, keeping the tile swap and the player reset atomic —
+    // both occur under the black cover rather than during the wipe-in.
     private void respawnAtLevelStart() {
+        if (pendingAdvanceLevel) {
+            curLevelI = (curLevelI + 1) % levels.size();
+        }
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
         collectingCoins.clear();

@@ -13,6 +13,8 @@ import java.awt.Composite;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.RenderingHints;
+import java.util.ArrayList;
+import java.util.Comparator;
 /**
  * The main drawing surface for the game.
  */
@@ -116,6 +118,15 @@ public class GamePanel extends JPanel {
         int playerZ = player.getGridZ();
         boolean playerDrawn = false;
 
+        // Collect every visible Drawable into a single list, then draw it back-to-
+        // front. Normal tiles are appended in the loop's (z, y, x) painter order, so
+        // the list is already depth-correct for them. A tile whose customZOrder() is
+        // true is instead inserted into its sorted (ascending zOrder) slot so it lands
+        // in the right depth relative to everything already gathered. The player is
+        // added at the same painter-order point it used to be drawn, and a final
+        // fallback covers the case where it sorts after the last visible tile.
+        ArrayList<Drawable> drawables = new ArrayList<>();
+
         for (int z = z_min; z < z_max; z++) {
             // double zShift = (z - c.getZ()) * tileHeight / 16.0;
             // int y_min = Math.max(0, (int) Math.floor(topRight.y + zShift)-1);
@@ -149,25 +160,41 @@ public class GamePanel extends JPanel {
                     if (!playerDrawn && (z > playerZ
                             || (z == playerZ && (y > playerY
                             || (y == playerY && x > playerX))))) {
-                        player.draw(g);
+                        insertSortedByZ(drawables, player);
                         playerDrawn = true;
                     }
-                    // The grid now stores live Tile objects, so each cell simply draws
-                    // itself. Drawing is fully polymorphic: a static tile uses Tile's
-                    // default sprite draw, a sliding block animates via its own render
-                    // position, a collecting coin runs its rising/fading animation, and an
-                    // EmptyTile draws nothing. No code->sprite lookups or pushable/coin
-                    // special-casing here anymore.
-                    level.tileAt(x, y, z).draw(g, game);
+                    // The grid now stores live Tile objects, so each cell contributes
+                    // itself to the draw list. Drawing stays fully polymorphic: a static
+                    // tile uses Tile's default sprite draw, a sliding block animates via
+                    // its own render position, a collecting coin runs its rising/fading
+                    // animation, and an EmptyTile draws nothing. Custom-Z-order tiles are
+                    // woven into their sorted depth slot; every other drawable is appended
+                    // (the loop's (z, y, x) order already matches its depth).
+                    Tile tile = level.tileAt(x, y, z);
+                    if (tile.customZOrder()) {
+                        insertSortedByZ(drawables, tile);
+                    } else {
+                        drawables.add(tile);
+                    }
                 }
             }
         }
 
-        Graphics2D g2 = (Graphics2D)g;
         if (!playerDrawn) {
-            // Player sorts at or after the last drawn tile: draw it on top.
-            player.draw(g);
+            // Player sorts at or after the last visible tile: insert it so it draws on top.
+            insertSortedByZ(drawables, player);
+            playerDrawn = true;
         }
+
+        // Front-to-back: the list is maintained in ascending draw-key (depth) order —
+        // normal tiles were appended in the loops' (z, y, x) order, the player at its
+        // painter-order slot, and every custom-Z tile was inserted into its sorted
+        // position — so a single forward pass paints back-to-front correctly.
+        for (Drawable d : drawables) {
+            d.draw(g, game);
+        }
+
+        Graphics2D g2 = (Graphics2D)g;
         Player p = player;
         // Draw the player's footprint as the isometric unit-square it occupies at
         // its current height. The four base corners of the tile (rx,ry)-(rx+1,ry+1)
@@ -304,5 +331,20 @@ public class GamePanel extends JPanel {
 
     private static double clamp01(double v) {
         return v < 0 ? 0 : (v > 1 ? 1 : v);
+    }
+
+    /**
+     * Inserts {@code d} into {@code drawables}, which is kept sorted by ascending
+     * {@link #drawKey}, so the list stays back-to-front after every insertion. A stable
+     * (first-slot-that-does-not-exceed) placement preserves painter order among equal
+     * depths.
+     */
+    private void insertSortedByZ(ArrayList<Drawable> drawables, Drawable d) {
+        double key = d.zOrder(game);
+        int i = drawables.size();
+        while (i > 0 && drawables.get(i - 1).zOrder(game) > key) {
+            i--;
+        }
+        drawables.add(i, d);
     }
 }

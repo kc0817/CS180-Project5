@@ -29,7 +29,7 @@ import java.awt.image.BufferedImage;
  * {@link #renderX render} position, which by default equals its logical grid cell but
  * is overridden by animated tiles (a pushable sliding, a coin rising).
  */
-public abstract class Tile {
+public abstract class Tile implements Drawable {
     protected final String name;
     protected final BufferedImage spritesheet;
     protected final int spritesheetX;
@@ -139,6 +139,15 @@ public abstract class Tile {
     public double renderZ() {
         return gridZ;
     }
+    @Override
+    public boolean customZOrder() {
+        return false;
+    }
+    @Override
+    public double zOrder(Game game) {
+        int area = game.getCurLevel().getXDim() * game.getCurLevel().getYDim();
+        return gridZ * area + gridY * game.getCurLevel().getXDim() + gridX;
+    }
 
     /**
      * Draws this tile's sprite. The default draws one frame (or cycles {@code numFrames}
@@ -146,6 +155,7 @@ public abstract class Tile {
      * position. Animated tiles override this (or, for a pure position change like a
      * sliding block, just override the render getters and reuse it).
      */
+    @Override
     public void draw(Graphics g, GameContext ctx) {
         int s = GamePanel.spriteTileSize;
         int ds = GamePanel.drawScale;

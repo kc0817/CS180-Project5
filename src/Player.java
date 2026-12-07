@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics;
 
-public class Player {
+public class Player implements Drawable {
 
     public enum State {
         IDLE_W,
@@ -180,7 +180,7 @@ public class Player {
         if (prevState != state)
             frameNum = 0;
     }
-    public void draw(Graphics g) {
+    public void draw(Graphics g, GameContext ctx) {
         BufferedImage spritesheet = animationMap.get(state);
         if (spritesheet == null)
             throw new RuntimeException("PLAYER ANIMATION SPRITESHEET NULL");
@@ -366,6 +366,17 @@ public class Player {
         renderY = y;
         renderZ = z;
     }
+
+    @Override
+    public boolean customZOrder() {
+        return false;
+    }
+    @Override
+    public double zOrder(Game game) {
+        int area = game.getCurLevel().getXDim() * game.getCurLevel().getYDim();
+        return gridZ * area + gridY * game.getCurLevel().getXDim() + gridX;
+    }
+
 
     public String toString() {
         return String.format("state=%s | (%d, %d, %d) | render=%.2f, %.2f, %.2f",
