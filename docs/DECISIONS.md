@@ -33,6 +33,8 @@ Oracle: test + run
 Oracle: test + run
 12. Level design
 Oracle: eyes + run
+13. Polish title screen
+14. Integrate tutorial into first level
 
 <!-- Tour:
 1. Two kinds of opponents: 
