@@ -10,6 +10,9 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontFormatException;
+import java.io.File;
+import java.io.IOException;
 
 /**
  * The application's core coordinator and data-store owner. The whole program runs through
@@ -34,8 +37,7 @@ public class Supervisor {
     public enum Mode {
         TITLE,
         LEVELS,
-        PLAYING,
-        LEVEL_TRANSITION
+        PLAYING
     }
 
     public static final int FPS = 60;
@@ -44,6 +46,11 @@ public class Supervisor {
     // CardLayout names for the two simulated "pages" of the app.
     public static final String CARD_TITLE = "title";
     public static final String CARD_GAME = "game";
+
+    // Pixel font (assets/boldpixels.ttf) used for the title label and all button text.
+    // The base font is registered once and derived to the needed size per component.
+    public static final String UI_FONT_PATH = "assets/boldpixels.ttf";
+    private Font uiFont;
 
     // The single source of truth for all game state, created eagerly so every other class
     // can reach the world through the Supervisor regardless of the current mode.
@@ -100,8 +107,13 @@ public class Supervisor {
     // CardLayout root with two "pages": a title page and a game wrapper page. The freshly
     // created GamePanel is handed to Game as its GameContext render surface.
     private void createGUI() {
+        uiFont = loadUIFont();
+
         panel = new GamePanel(this);
         game.setPanel(panel);
+        // Hand the panel the BASE HUD font; it derives the pixel size each paint from the
+        // HUD row height so the labels and the Home button stay pixel-perfect at any scale.
+        panel.setUIFont(uiFont);
 
         rootPane = new JPanel(cards = new CardLayout());
 
@@ -115,7 +127,18 @@ public class Supervisor {
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(1200, 1000);
         frame.add(rootPane);
+        frame.setResizable(true);
         frame.setVisible(true);
+    }
+
+    // Loads the pixel TTF from assets so it can be applied to the title and buttons. Throws
+    // on a missing/bad file, matching how the sprite assets are loaded elsewhere.
+    private Font loadUIFont() {
+        try {
+            return Font.createFont(Font.TRUETYPE_FONT, new File(UI_FONT_PATH));
+        } catch (FontFormatException | IOException e) {
+            throw new RuntimeException("Could not load UI font: " + UI_FONT_PATH, e);
+        }
     }
 
     // The title page: a centered title label above a Play button. Play flips the CardLayout
@@ -125,10 +148,11 @@ public class Supervisor {
         JPanel title = new JPanel(new BorderLayout());
 
         JLabel titleLabel = new JLabel("CS180 Isometric Game", SwingConstants.CENTER);
-        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 48f));
+        titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 48f));
         title.add(titleLabel, BorderLayout.CENTER);
 
         JButton playButton = new JButton("Play");
+        playButton.setFont(uiFont.deriveFont(20f));
         playButton.setFocusable(false);
         playButton.addActionListener(e -> {
             cards.show(rootPane, CARD_GAME);
@@ -139,26 +163,61 @@ public class Supervisor {
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
         footer.add(playButton);
+        // One button per loaded level ("Level n", 1-indexed). Each starts a fresh run of
+        // that level via Game.startLevel and jumps straight into the game page (no wipe).
+        for (int i = 0; i < game.numLevels(); i++) {
+            final int levelIndex = i;
+            JButton levelButton = new JButton("Level " + (i + 1));
+            levelButton.setFont(uiFont.deriveFont(20f));
+            levelButton.setFocusable(false);
+            levelButton.addActionListener(e -> {
+                game.startLevel(levelIndex);
+                cards.show(rootPane, CARD_GAME);
+                setMode(Mode.PLAYING);
+                panel.requestFocusInWindow();
+            });
+            footer.add(levelButton);
+        }
         title.add(footer, BorderLayout.SOUTH);
 
         return title;
     }
 
-    // The game wrapper page: a top bar (with a Home button) on the north, and the GamePanel
-    // filling the body. The Home button returns to the title page and stops the simulation.
+    // The game wrapper page. There is NO separate top bar: the GamePanel fills the entire
+    // card. The Home button is handed to the panel, which overlays it just inside the drawn
+    // game area's top-left corner so it floats above the rendered world. The button returns
+    // to the title page and stops the simulation.
     private JPanel buildGameCard() {
         JPanel wrapper = new JPanel(new BorderLayout());
 
-        JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton homeButton = new JButton("Home");
+        homeButton.setFont(uiFont.deriveFont(20f));
         homeButton.setFocusable(false);
         homeButton.addActionListener(e -> {
             setMode(Mode.TITLE);
             cards.show(rootPane, CARD_TITLE);
         });
-        topBar.add(homeButton);
 
-        wrapper.add(topBar, BorderLayout.NORTH);
+        // The Restart button reuses the goal-reached restart pipeline: passing success=false
+        // reloads the CURRENT level (no advance). Game's restart path also re-reads the level
+        // file, so the board comes back fresh (coins restored, blocks un-pushed).
+        JButton restartButton = new JButton("Restart");
+        restartButton.setFont(uiFont.deriveFont(20f));
+        restartButton.setFocusable(false);
+        restartButton.addActionListener(e -> {
+            // Ignore presses while a wipe is already in flight to avoid re-triggering.
+            if (!game.restarting() && mode == Mode.PLAYING) {
+                game.restart(false);
+            }
+        });
+
+        // The panel owns the overlay: it positions the button at (left + buffer, top +
+        // buffer) on every repaint, tracking the recalculated game-area origin.
+        panel.setHomeButton(homeButton);
+        // The Restart button is positioned by the panel just to the right of Home (uiBuffer
+        // gap between them) on every repaint.
+        panel.setRestartButton(restartButton);
+
         wrapper.add(panel, BorderLayout.CENTER);
         return wrapper;
     }
@@ -174,6 +233,16 @@ public class Supervisor {
     }
     public void setMode(Mode mode) {
         this.mode = mode;
+    }
+
+    /**
+     * Returns to the title page and stops the simulation. Safe to call from the frame-loop
+     * thread: the {@code mode} flag is read by that same loop (so setting it halts the world
+     * this tick), and only the CardLayout swap is posted to the EDT.
+     */
+    public void returnToTitle() {
+        setMode(Mode.TITLE);
+        SwingUtilities.invokeLater(() -> cards.show(rootPane, CARD_TITLE));
     }
     public Game getGame() {
         return game;

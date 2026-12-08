@@ -30,6 +30,10 @@ import java.awt.image.BufferedImage;
  */
 public class Game implements GameContext {
     private ArrayList<Level> levels;
+    // Parallel to `levels`: the on-disk source file for each parsed level, so a restart
+    // can re-read (and thus rebuild) the level fresh instead of reusing the mutated
+    // in-memory board (collected coins, pushed blocks, etc.).
+    private ArrayList<Path> levelPaths;
     private int curLevelI;
 
     // Live tiles that need per-frame work or fast spatial lookup, all referencing the
@@ -78,6 +82,7 @@ public class Game implements GameContext {
         loadSprites();
 
         levels = new ArrayList<>();
+        levelPaths = new ArrayList<>();
         readLevels();
 
         input = new Input();
@@ -318,19 +323,42 @@ public class Game implements GameContext {
     }
 
     // Snap the player onto the current level's start cell and refresh the live tile
-    // lists so they reference the (possibly new) level. Called from update() the instant
-    // the restart wipe fully covers the screen, so the swap is invisible. Advancing the
-    // level index happens here too, keeping the tile swap and the player reset atomic —
-    // both occur under the black cover rather than during the wipe-in.
+    // lists so they reference the (possibly new) level. The level's board is RE-READ from
+    // its source file here, so a (re)start always begins from the level's pristine state.
+    // Called from update() the instant the restart wipe fully covers the screen, so the
+    // swap is invisible. Advancing the level index happens here too, keeping the tile
+    // swap and the player reset atomic — both occur under the black cover, not the wipe-in.
     private void respawnAtLevelStart() {
         if (pendingAdvanceLevel) {
-            curLevelI = (curLevelI + 1) % levels.size();
+            int next = curLevelI + 1;
+            if (next >= levels.size()) {
+                // The player beat the FINAL level: return to the home screen instead of
+                // wrapping around to level 1.
+                finishGameAndReturnToTitle();
+                return;
+            }
+            curLevelI = next;
         }
+        // Re-read the level file so the board is FRESH: replaying the current level
+        // restores its collected coins and un-pushes its blocks (the in-memory Level
+        // object is mutated during play), and looping back around to an earlier level
+        // likewise starts clean.
+        levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
         collectingCoins.clear();
         restNotified = false;
         initLiveLists();
+    }
+
+    // Called the instant the screen is fully black after the player beats the last level.
+    // Reset to a clean first level (so a later Play/level pick starts fresh rather than
+    // resuming the finished run) and ask the Supervisor to show the title page.
+    private void finishGameAndReturnToTitle() {
+        startLevel(0);
+        if (panel != null) {
+            panel.returnToTitle();
+        }
     }
     public boolean restarting() {
         return restarting;
@@ -338,8 +366,38 @@ public class Game implements GameContext {
     public double timeSinceRestart() {
         return timeSinceRestart;
     }
-    public int getCurLevelI() {
+    @Override
+    public int curLevel() {
         return curLevelI;
+    }
+
+    // How many levels were loaded from the levels/ directory; drives the title screen's
+    // per-level selection buttons.
+    public int numLevels() {
+        return levels.size();
+    }
+
+    /**
+     * Begins a fresh run of a specific level (0-indexed), used by the title screen's level
+     * buttons. Selects the level, re-reads it pristine from disk, and resets the player,
+     * camera, score, and live tile lists, plus clears any in-flight restart/deferred push.
+     * No wipe is triggered: the caller (Supervisor) flips to PLAYING immediately. An
+     * out-of-range index is clamped to a valid level.
+     */
+    public void startLevel(int index) {
+        curLevelI = Math.max(0, Math.min(index, levels.size() - 1));
+        levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
+        int[] start = getCurLevel().getStart();
+        player.setGridPosition(start[0], start[1], start[2]);
+        camera.setX(player.getX());
+        camera.setY(player.getY());
+        camera.setZ(player.getZ());
+        collectingCoins.clear();
+        coinsCollected = 0;
+        restNotified = false;
+        pendingDeferredChain = null;
+        restarting = false;
+        initLiveLists();
     }
 
     // When the player is idle (snapped to a tile center), consult this frame's input
@@ -601,6 +659,7 @@ public class Game implements GameContext {
             for (Path file : levelFiles) {
                 if (file.getFileName().toString().startsWith("level")) {
                     levels.add(parseLevel(file));
+                    levelPaths.add(file);
                 }
             }
         } catch (IOException e) {

@@ -6,8 +6,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import javax.imageio.ImageIO;
+import javax.swing.JButton;
 import javax.swing.JPanel;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.AlphaComposite;
 import java.awt.Composite;
 import java.awt.Font;
@@ -21,13 +23,36 @@ import java.util.Comparator;
 public class GamePanel extends JPanel {
     public static final double ANIMATION_DT = 1/8.; // 8 fps
     public static final int spriteTileSize = 32; // before draw scaling
-    public static final int drawScale = 4;
+    public static int drawScale = 4;
     public final int y_buffer = 10; // after draw scaling
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
     public static final double restartLerpTime = 1, restartWaitTime = 2, restartTextFadeRatio = .3;
+    // Gap (px) between the drawn game area's top-left corner and the overlaid Home button,
+    // so the button sits just inside the game rectangle rather than flush in its corner.
+    public final int uiBuffer = 10;
+
+    // buffer between the actual window screen and the game screen in which i draw in
+    public final int screenBuffer = 50;
+
     private Supervisor supervisor;
     private Game game;
+    private int left, top, screenWidth, screenHeight;
+    // The Home button overlaid on top of the world. It is a child component positioned
+    // every paint at (left + buffer, top + buffer); may be null until the Supervisor sets it.
+    private JButton homeButton;
+    // The Restart button, overlaid just to the right of Home (separated by uiBuffer). It
+    // reuses the goal-reached restart infrastructure to reload the CURRENT level fresh.
+    // Positioned every paint relative to the Home button; may be null until set.
+    private JButton restartButton;
+    // The bold pixel font (assets/boldpixels.ttf) in its BASE (unsized) form, used for the
+    // right-aligned HUD status labels and the Home button. Derived each paint to the HUD row
+    // height so the bitmap font scales by an integer factor and stays pixel-perfect.
+    private Font uiFont;
+    // The shared HUD row height in px: the nearest multiple of 16 to 8 * drawScale. The Home
+    // button height, the coin sprite square, and the label font size all equal this so the
+    // three read as one aligned, crisp row. Recomputed every paint (drawScale changes).
+    private int hudRowHeight = 16;
 
     public GamePanel(Supervisor supervisor) {
         this.supervisor = supervisor;
@@ -39,6 +64,46 @@ public class GamePanel extends JPanel {
         requestFocusInWindow();
     }
 
+    /**
+     * Installs the Home button as an overlaid child of this panel. The panel uses a null
+     * layout so the button can be positioned (in paintComponent) at the top-left of the
+     * drawn game area rather than being laid out in a strip that would shrink the panel.
+     */
+    public void setHomeButton(JButton homeButton) {
+        this.homeButton = homeButton;
+        setLayout(null);
+        add(homeButton);
+    }
+
+    /**
+     * Installs the Restart button as an overlaid child of this panel, mirroring {@link
+     * #setHomeButton}. It is positioned each paint just to the right of the Home button
+     * (a uiBuffer gap between them) so the two read as one aligned HUD control group.
+     */
+    public void setRestartButton(JButton restartButton) {
+        this.restartButton = restartButton;
+        setLayout(null);
+        add(restartButton);
+    }
+
+    /**
+     * Asks the Supervisor to return to the title page. Used by Game when the player beats
+     * the final level (instead of looping back to level 1).
+     */
+    public void returnToTitle() {
+        if (supervisor != null) {
+            supervisor.returnToTitle();
+        }
+    }
+
+    /**
+     * Installs the font used to draw the HUD status labels. Kept out of the constructor so
+     * the Supervisor can load and derive the TTF once, then hand the sized font to the panel.
+     */
+    public void setUIFont(Font uiFont) {
+        this.uiFont = uiFont;
+    }
+
     // these 2 conversion functions are for drawing images (because their anchor points are not the actual corner of a rendered grid cell)
     public int[] spriteGridCoordsToPanelCoords(Camera c, double x, double y, double z) { // returns left edge of isometric tile
         // if the camera is placed in the center of a grid cube, then 
@@ -47,8 +112,6 @@ public class GamePanel extends JPanel {
         double y_ = y - c.getY();
         double z_ = z - c.getZ();
 
-        // int isoY = getHeight()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
-        // int isoX = getWidth()/2 + (int)((16 * (x_ - y_)) * drawScale);
         int screenX = (int)((16 * x_ - 16 * y_ - 16) * drawScale) + getWidth()/2;
         int screenY = (int)((8 * x_ + 8 * y_ - 9*z_ - 16) * drawScale) + getHeight()/2;
         return new int[] {screenX, screenY};
@@ -88,13 +151,92 @@ public class GamePanel extends JPanel {
 
         return new double[] {i, j};
     }
+
+    public int left() {
+        return left;
+    }
+    public int top() {
+        return top;
+    }
+    public int screenWidth() {
+        return screenWidth;
+    }
+    public int screenHeight() {
+        return screenHeight;
+    }
     
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
-        Level level = game.getCurLevel();
+
         Camera c = game.getCamera();
+
+        // Dynamically fit drawScale so the (cameraW x cameraH) viewport fills the inset
+        // drawable region — the window minus a screenBuffer border on every side. Taking
+        // the min of the two ratios picks the binding dimension, which accounts for BOTH
+        // the camera aspect ratio (c.getWidth()/c.getHeight()) and the window aspect ratio
+        // (getWidth()/getHeight(), folded into availW/availH).
+        double availW = getWidth() - 2 * screenBuffer;
+        double availH = getHeight() - 2 * screenBuffer;
+        // The un-scaled viewport is spriteTileSize*W wide by spriteTileSize*H tall, so the
+        // scale that fits each axis is avail/(spriteTileSize*dim). Clamp to >= 1: a window
+        // smaller than the inset must not drive drawScale to 0, which would divide-by-zero
+        // in the panel<->grid conversion functions.
+        double scale = Math.min(availW / (spriteTileSize * c.getWidth()),
+                                availH / (spriteTileSize * c.getHeight()));
+        drawScale = Math.max(1, (int) scale);
+
+        // calculating screen properties for which game will be drawn
+        double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
+        double dy = c.getHeight() / 2 * spriteTileSize * drawScale;
+        screenWidth = (int)(2 * dx);
+        screenHeight = (int)(2 * dy);
+        // Anchor the fitted box inside the inset region. Because the inset is symmetric
+        // about the panel centre and the world is still projected about that centre, this
+        // equals getWidth()/2 - dx; it is written in terms of screenBuffer to make the new
+        // border explicit. The binding axis snaps the box flush to the screenBuffer border;
+        // the other axis letterboxes inside it.
+        left = (int)Math.round(screenBuffer + (availW - 2 * dx) / 2.);
+        top = (int)Math.round(screenBuffer + (availH - 2 * dy) / 2.);
+
+        // Shared HUD row height: the nearest multiple of 16 to 8 * drawScale (the factor of
+        // 16 keeps the pixel font and the 32px coin sprite scaling by an integer / half
+        // step, so nothing blurs). Used for the Home button and the status labels below.
+        hudRowHeight = Math.max(16, (int) Math.round(8 * drawScale / 16.) * 16);
+
+        // Re-pin the overlaid Home button just inside the drawn game area's top-left
+        // corner. Done here (not via a layout/listener) because left/top are recomputed
+        // every paint. Swing paints child components on top of this panel's output. Its
+        // height is forced to the HUD row and its font derived from that row so the whole
+        // HUD shares one pixel-perfect size.
+        // The HUD buttons and status labels are hidden for the whole restart wipe so the
+        // transition reads as a clean black screen. The buttons are child components, so
+        // they must be explicitly hidden (setVisible) — they'd otherwise paint over the
+        // wipe. (Bounds are still updated each paint so they reappear correctly aligned.)
+        boolean hudHidden = game.restarting();
+        if (homeButton != null) {
+            homeButton.setVisible(!hudHidden);
+            if (uiFont != null) {
+                homeButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
+            }
+            Dimension pref = homeButton.getPreferredSize();
+            homeButton.setBounds(left + uiBuffer, top + uiBuffer, pref.width, hudRowHeight);
+
+            // The Restart button sits to the right of Home with a uiBuffer gap between the
+            // two, sharing the same top and HUD-row height so they form one aligned group.
+            if (restartButton != null) {
+                restartButton.setVisible(!hudHidden);
+                if (uiFont != null) {
+                    restartButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
+                }
+                Dimension rPref = restartButton.getPreferredSize();
+                int restartX = left + uiBuffer + pref.width + uiBuffer;
+                restartButton.setBounds(restartX, top + uiBuffer, rPref.width, hudRowHeight);
+            }
+        }
+
+        Level level = game.getCurLevel();
         int z_min = Math.max(0, (int)(c.getZ() - c.getHeight()*16/9.)-1);
         int z_max = Math.min(level.getZDim(), (int)(c.getZ() + c.getHeight()*16/9.)+1);
         
@@ -170,12 +312,6 @@ public class GamePanel extends JPanel {
         }
 
         g2.setColor(Color.black);
-        double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
-        double dy = c.getHeight() / 2 * spriteTileSize * drawScale;
-        int left = (int)(getWidth()/2. - dx);
-        int top = (int)(getHeight()/2. - dy);
-        int screenWidth = (int)(2 * dx);
-        int screenHeight = (int)(2 * dy);
         if (game.getInput().drawBlackBars) {
             g2.fillRect(0, 0, left, getHeight());
             g2.fillRect(0, 0, getWidth(), top);
@@ -191,6 +327,74 @@ public class GamePanel extends JPanel {
         // Drawn LAST so it paints over the whole world. A screen-covering wipe that
         // announces the next level when Game.restart was triggered (e.g. by a Goal tile).
         drawRestartOverlay(g2);
+
+        // HUD status labels (coin count + level) drawn over the world and the wipe, the
+        // same way the overlaid Home button paints on top of this panel's output. Skipped
+        // during a restart wipe (along with the buttons) so the transition is just black.
+        if (!game.restarting()) {
+            drawStatusLabels(g2);
+        }
+    }
+
+    /**
+     * Draws the two right-aligned HUD labels at the top-right of the drawn game area:
+     * a coin label on the left (the number of coins collected followed by the coin sprite)
+     * and the level label on the right ("Level n", 1-indexed). Aligned like the Home button
+     * — its top sits at (top + uiBuffer) and its right edge at
+     * (left + screenWidth - uiBuffer), so the level text is the right-most element.
+     */
+    private void drawStatusLabels(Graphics2D g) {
+        if (uiFont == null || game == null) {
+            return;
+        }
+        BufferedImage coinSprite = game.coinCollectSpritesheet();
+        if (coinSprite == null) {
+            return;
+        }
+
+        String coinsStr = String.valueOf(game.getCoinsCollected());
+        String levelStr = "Level " + (game.curLevel() + 1);
+        final int rowH = hudRowHeight; // square sprite size + font size, shared with the Home button
+        final int labelGap = uiBuffer; // gap between the coin label and the level label
+        final int numSpriteGap = 4; // gap between the coin count and the coin sprite
+
+        Font prevFont = g.getFont();
+        Color prevColor = g.getColor();
+        // Size the font to the HUD row height (a multiple of 16) for pixel-perfect glyphs.
+        g.setFont(uiFont.deriveFont(Font.BOLD, (float) rowH));
+        g.setColor(Color.black);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        try {
+            FontMetrics fm = g.getFontMetrics();
+            int levelW = fm.stringWidth(levelStr);
+            int coinsW = fm.stringWidth(coinsStr);
+
+            int rightAnchor = left + screenWidth - uiBuffer;
+            int groupTop = top + uiBuffer;
+
+            // The level label is the right-most element; everything else stacks to its left.
+            int levelX = rightAnchor - levelW;
+            int spriteX = levelX - labelGap - rowH;
+            int coinsX = spriteX - numSpriteGap - coinsW;
+
+            // Vertically centre the text baselines on the sprite's mid-line so the whole
+            // group reads as a single aligned row.
+            int midY = groupTop + rowH / 2;
+            int baseline = midY - fm.getHeight() / 2 + fm.getAscent();
+
+            g.drawString(coinsStr, coinsX, baseline);
+            // Source is always the (0, 0, 32, 32) region; the destination is the square row.
+            g.drawImage(coinSprite,
+                    spriteX, groupTop, spriteX + rowH, groupTop + rowH,
+                    10, 10, 22, 22, this);
+            g.drawString(levelStr, levelX, baseline);
+        } finally {
+            g.setFont(prevFont);
+            g.setColor(prevColor);
+        }
     }
 
     private void drawRestartOverlay(Graphics2D g) {
@@ -230,7 +434,7 @@ public class GamePanel extends JPanel {
                 } else {
                     alpha = 1.0;                                // full hold
                 }
-                drawRestartText(g, "Level " + (game.getCurLevelI() + 1), alpha, W, H);
+                drawRestartText(g, "Level " + (game.curLevel() + 1), alpha, W, H);
             } else {
                 // Phase 3: left edge sweeps 0 -> W, shrinking the panel from the left.
                 double p = clamp01((t - holdEnd) / restartLerpTime);

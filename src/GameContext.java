@@ -25,6 +25,8 @@ public interface GameContext {
     Camera camera();
     GamePanel panel();
 
+    int curLevel();
+
     int frame();               // global animation frame
     double dt();               // seconds since last tick
     double playerSpeed();      // tiles/sec the player (and blocks it pushes) move at
