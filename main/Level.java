@@ -1,7 +1,10 @@
 package main;
 
+import java.util.ArrayList;
+
 import tiles.EmptyTile;
 import tiles.Tile;
+import entities.Boar;
 
 /**
  * A level's data: the 3D grid of {@link Tile} objects plus the player's start and the
@@ -17,14 +20,19 @@ import tiles.Tile;
 public class Level {
     private final Tile[][][] board;
     private int[] start;
+    private ArrayList<Boar> boars;
 
-    public Level(Tile[][][] board, int[] start) {
+    public Level(Tile[][][] board, int[] start, ArrayList<Boar> boars) {
         this.board = board;
         this.start = start;
+        this.boars = boars;
     }
 
     public int[] getStart() {
         return start;
+    }
+    public ArrayList<Boar> getBoars() {
+        return boars;
     }
 
     /** Bounds-checked access; throws with a descriptive message on out-of-range. */

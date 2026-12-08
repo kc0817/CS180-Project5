@@ -12,6 +12,7 @@ import javax.swing.JPanel;
 import misc.Vector2;
 import misc.Drawable;
 import tiles.EmptyTile;
+import entities.Boar;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -256,6 +257,8 @@ public class GamePanel extends JPanel {
         for (Drawable d : customs)
             sortInRenderList(drawables, d);
         sortInRenderList(drawables, player);
+        for (Boar b : game.level().getBoars())
+            sortInRenderList(drawables, b);
 
         for (Drawable d : drawables) {
             d.draw(g, game);

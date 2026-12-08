@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
+import entities.Boar;
 import tiles.CoinTile;
 import tiles.EmptyTile;
 import tiles.GoalTile;
@@ -227,6 +228,8 @@ public class Game implements GameContext {
             t.update(this);
         });
 
+        for (Boar b : level().getBoars())
+            b.update();
         // Advance the player's in-progress hop (if any).
         player.update();
         // If a deferred (-x/-y) push was sliding the player here and it has now landed,
@@ -690,7 +693,7 @@ public class Game implements GameContext {
         }
 
         Tile[][][] board = new Tile[dims[0]][dims[1]][dims[2]];
-
+        ArrayList<Boar> boars = new ArrayList<>();
         int currentZ = 0;
         int currentY = 0;
         // Layout: index 0 = dims, 1 = start, 2 = blank separator, 3 = first data row.
@@ -717,11 +720,16 @@ public class Game implements GameContext {
                         + " value(s) in z-level " + currentZ + ", row " + currentY + ".");
             }
             for (int xx = 0; xx < dims[0]; xx++) {
-                board[xx][currentY][currentZ] = makeTile(Integer.parseInt(tokens[xx]), xx, currentY, currentZ);
+                if (tokens[xx].equals("b")) {
+                    boars.add(new Boar(this, xx, currentY, currentZ));
+                    board[xx][currentY][currentZ] = EmptyTile.INSTANCE;
+                }
+                else
+                    board[xx][currentY][currentZ] = makeTile(Integer.parseInt(tokens[xx]), xx, currentY, currentZ);
             }
             currentY++;
         }
 
-        return new Level(board, start);
+        return new Level(board, start, boars);
     }
 }
