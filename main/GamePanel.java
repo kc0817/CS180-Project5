@@ -51,6 +51,10 @@ public class GamePanel extends JPanel {
     // reuses the goal-reached restart infrastructure to reload the CURRENT level fresh.
     // Positioned every paint relative to the Home button; may be null until set.
     private JButton restartButton;
+    // The Pause button, overlaid just to the right of Restart (separated by uiBuffer). It
+    // toggles Game's paused flag (which freezes the simulation in the Supervisor's loop).
+    // Positioned every paint relative to the Restart button; may be null until set.
+    private JButton pauseButton;
     // The bold pixel font (assets/boldpixels.ttf) in its BASE (unsized) form, used for the
     // right-aligned HUD status labels and the Home button. Derived each paint to the HUD row
     // height so the bitmap font scales by an integer factor and stays pixel-perfect.
@@ -90,6 +94,18 @@ public class GamePanel extends JPanel {
         this.restartButton = restartButton;
         setLayout(null);
         add(restartButton);
+    }
+
+    /**
+     * Installs the Pause button as an overlaid child of this panel, mirroring {@link
+     * #setRestartButton}. It is positioned each paint just to the right of the Restart
+     * button (a uiBuffer gap between them) so the three read as one aligned HUD control
+     * group. Its action listener (set up by the Supervisor) toggles Game's paused flag.
+     */
+    public void setPauseButton(JButton pauseButton) {
+        this.pauseButton = pauseButton;
+        setLayout(null);
+        add(pauseButton);
     }
 
     /**
@@ -231,14 +247,30 @@ public class GamePanel extends JPanel {
 
             // The Restart button sits to the right of Home with a uiBuffer gap between the
             // two, sharing the same top and HUD-row height so they form one aligned group.
+            int restartX = left + uiBuffer + pref.width + uiBuffer;
+            int restartW = 0;
             if (restartButton != null) {
                 restartButton.setVisible(!hudHidden);
                 if (uiFont != null) {
                     restartButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
                 }
                 Dimension rPref = restartButton.getPreferredSize();
-                int restartX = left + uiBuffer + pref.width + uiBuffer;
+                restartW = rPref.width;
                 restartButton.setBounds(restartX, top + uiBuffer, rPref.width, hudRowHeight);
+            }
+
+            // The Pause button sits to the right of Restart with a uiBuffer gap between
+            // them, sharing the same top and HUD-row height so Home/Restart/Pause read as
+            // one aligned control group. Its preferred width changes with its label
+            // (Pause/Resume), so it is re-measured every paint.
+            if (pauseButton != null) {
+                pauseButton.setVisible(!hudHidden);
+                if (uiFont != null) {
+                    pauseButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
+                }
+                Dimension pPref = pauseButton.getPreferredSize();
+                int pauseX = restartX + restartW + uiBuffer;
+                pauseButton.setBounds(pauseX, top + uiBuffer, pPref.width, hudRowHeight);
             }
         }
 

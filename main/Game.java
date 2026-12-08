@@ -39,6 +39,11 @@ import java.awt.image.BufferedImage;
  * climbable), so the old twin/board-id synchronisation bookkeeping is gone.
  */
 public class Game implements GameContext {
+    public enum State {
+        PLAYING, LEVEL_TRANSITION, PLAYER_DYING
+    }
+    private State state;
+    private double deathProgress; // the parabola's x: seconds since the death started
     private ArrayList<Level> levels;
     // Parallel to `levels`: the on-disk source file for each parsed level, so a restart
     // can re-read (and thus rebuild) the level fresh instead of reusing the mutated
@@ -60,7 +65,6 @@ public class Game implements GameContext {
     private Input input;
     private Camera camera;
     private Player player;
-    private boolean restarting;
     private double timeSinceRestart;
     // True once the restart wipe has fully covered the screen and we've swapped the
     // player onto the (new) level's start; guards the swap to happen exactly once.
@@ -84,6 +88,7 @@ public class Game implements GameContext {
     private BufferedImage coinCollectSpritesheet;
 
     public Game() {
+        state = State.PLAYING;
         loadSprites();
 
         levels = new ArrayList<>();
@@ -196,65 +201,103 @@ public class Game implements GameContext {
     public void update(double dt) {
         this.dt = dt;
 
-        timeSinceFrameUpdate += dt;
-        if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
-            timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
-            frame++;
-        }
-        // While a restart wipe is in progress the world is FROZEN: no tile/player
-        // updates, no gravity, no input, and no arrival effect. We run only the wipe
-        // timeline, swapping the player onto the new level's start the instant the
-        // screen is fully black, then repaint.
-        if (restarting) {
-            timeSinceRestart += dt;
-            if (!restartPlayerReset && timeSinceRestart >= GamePanel.restartLerpTime) {
-                respawnAtLevelStart();
-                restartPlayerReset = true;
+        // The game is a state machine; which branch runs depends on `state`. The Supervisor
+        // only calls update() while its mode is PLAYING (i.e. not paused / on the title
+        // screen), so the PLAYING branch here is the "unpaused simulation" path.
+        switch(state) {
+            // While a restart wipe is in progress the world is FROZEN: no tile/player
+            // updates, no gravity, no input, and no arrival effect. We run only the wipe
+            // timeline, swapping the player onto the new level's start the instant the
+            // screen is fully black. When the timeline runs its course, return to PLAYING.
+            case LEVEL_TRANSITION: {
+                timeSinceRestart += dt;
+                if (!restartPlayerReset && timeSinceRestart >= GamePanel.restartLerpTime) {
+                    respawnAtLevelStart();
+                    restartPlayerReset = true;
+                }
+                // wipe-in + hold + wipe-out; go back to PLAYING once the timeline ends.
+                if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
+                    state = State.PLAYING;
+                }
+                camera.setX(player.getX());
+                camera.setY(player.getY());
+                camera.setZ(player.getZ());
+                break;
             }
-            // wipe-in + hold + wipe-out; clear once the timeline has run its course.
-            if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
-                restarting = false;
+            // The player was just hit: play the downward parabolic death-fall in SCREEN
+            // space. The world and camera stay FROZEN (no tile/boar/player updates); only the
+            // player's rendered Y is offset, so it visually drops out of the bottom. When it
+            // has cleared the panel, kick off the restart wipe (reload the current level).
+            case PLAYER_DYING: {
+
+                deathProgress += dt;
+                player.setDeathLerpT(deathProgress);
+                // Mirror Player.draw's -5 tweak to get the sprite's true screen-Y, then add the
+                // fall offset; compare against the bottom-of-screen threshold (a full sprite
+                // below the panel edge) to know when the player has fully fallen away.
+                int[] screen = panel.spriteGridCoordsToPanelCoords(
+                        camera, player.getX(), player.getY(), player.getZ());
+                if (screen[1] + player.getDeathYOff() >= panel.getHeight() + 32.0 * GamePanel.drawScale) {
+                    restart(false);
+                }
+                break;
             }
-            camera.setX(player.getX());
-            camera.setY(player.getY());
-            camera.setZ(player.getZ());
-            return;
+            // The normal, unpaused simulation step.
+            case PLAYING:
+            default: {
+                timeSinceFrameUpdate += dt;
+                if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
+                    timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
+                    frame++;
+                }
+                forEachTile(t -> {
+                    t.update(this);
+                });
+
+                for (Boar b : level().getBoars()) {
+                    b.update();
+                    if (b.hitPlayer()) {
+                        enterPlayerDeathState();
+                        break;
+                    }
+                }
+                // A death this frame flipped us to PLAYER_DYING; skip the rest of the live
+                // simulation so the player only performs its fall arc (no move/gravity/input).
+                if (state != State.PLAYING) {
+                    break;
+                }
+                // Advance the player's in-progress hop (if any).
+                player.update();
+                // If a deferred (-x/-y) push was sliding the player here and it has now
+                // landed, commit that whole block chain in one atomic step before reading
+                // positions again.
+                if (pendingDeferredChain != null && !player.isBusy()) {
+                    commitDeferredChain();
+                }
+                // If the player is now idle and nothing solid is beneath it, fall.
+                // Gravity is checked BEFORE input so that a held key cannot override the
+                // obligation to fall when stepping onto an unsupported tile.
+                applyGravity();
+                // Fire the rest effect (coins, the goal) BEFORE starting the next hop: with
+                // a direction key held the player re-hops the same frame it lands, so
+                // running this after tryStartHop found the player busy and SKIPPED the tile
+                // just entered (the "run past a coin, it never collects" bug).
+                arrivalEffect();
+                // Once this cell's effect has resolved, a held direction key may start the
+                // next hop, gated by the destination tile's own canEnter/enter behaviour.
+                tryStartHop();
+
+                camera.setX(player.getX());
+                camera.setY(player.getY());
+                camera.setZ(player.getZ());
+                break;
+            }
         }
-
-        for (int z = 0; z < getCurLevel().getZDim(); z++) {
-
-        }
-        forEachTile(t -> {
-            t.update(this);
-        });
-
-        for (Boar b : level().getBoars())
-            b.update();
-        // Advance the player's in-progress hop (if any).
-        player.update();
-        // If a deferred (-x/-y) push was sliding the player here and it has now landed,
-        // commit that whole block chain in one atomic step before reading positions again.
-        if (pendingDeferredChain != null && !player.isBusy()) {
-            commitDeferredChain();
-        }
-        // If the player is now idle and nothing solid is beneath it, fall.
-        // Gravity is checked BEFORE input so that a held key cannot override the
-        // obligation to fall when stepping onto an unsupported tile.
-        applyGravity();
-        // Fire the rest effect (coins, the goal) BEFORE starting the next hop: with a
-        // direction key held the player re-hops the same frame it lands, so running this
-        // after tryStartHop found the player busy and SKIPPED the tile just entered
-        // (the "run past a coin, it never collects" bug).
-        arrivalEffect();
-        // Once this cell's effect has resolved, a held direction key may start the next
-        // hop, gated by the destination tile's own canEnter/enter behaviour.
-        tryStartHop();
-
-        camera.setX(player.getX());
-        camera.setY(player.getY());
-        camera.setZ(player.getZ());
     }
-
+    private void enterPlayerDeathState() {
+        state = State.PLAYER_DYING;
+        deathProgress = 0;
+    }
     public void forEachTile(TileOperation r) {
         Camera c = camera();
 
@@ -308,7 +351,7 @@ public class Game implements GameContext {
         // tiles would disappear before the black rectangle covers them. Just record the
         // intent; respawnAtLevelStart performs the advance once the screen is fully black.
         pendingAdvanceLevel = success;
-        restarting = true;
+        state = State.LEVEL_TRANSITION;
         timeSinceRestart = 0;
         restartPlayerReset = false;
     }
@@ -350,7 +393,10 @@ public class Game implements GameContext {
         }
     }
     public boolean restarting() {
-        return restarting;
+        return state == State.LEVEL_TRANSITION;
+    }
+    public State getState() {
+        return state;
     }
     public double timeSinceRestart() {
         return timeSinceRestart;
@@ -384,7 +430,7 @@ public class Game implements GameContext {
         coinsCollected = 0;
         restNotified = false;
         pendingDeferredChain = null;
-        restarting = false;
+        state = State.PLAYING;
     }
 
     // When the player is idle (snapped to a tile center), consult this frame's input

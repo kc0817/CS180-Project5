@@ -13,6 +13,9 @@ import java.io.UncheckedIOException;
 import java.awt.Graphics;
 
 public class Player implements Drawable {
+    private static final double DEATH_A = .3;
+    private static final double DEATH_K = 2000;
+    private static final double DEATH_B = 200;
 
     public enum State {
         IDLE_W,
@@ -47,6 +50,11 @@ public class Player implements Drawable {
     private double renderX;
     private double renderY;
     private double renderZ;
+
+    // Extra SCREEN-space vertical offset applied when drawing, used by Game's death
+    // animation (the player's WORLD render position is left untouched so camera/collision
+    // stay put). 0 during normal play; positive drags the sprite down toward the bottom.
+    private double deathLerpT;
 
     // Movement state. The player moves along a POLYLINE of waypoints expressed in
     // "grid-center space" (gp): render x/y == gp + 0.5, render z == gp z. A normal
@@ -183,12 +191,17 @@ public class Player implements Drawable {
         if (prevState != state)
             frameNum = 0;
     }
+    public int getDeathYOff() {
+        return (int) Math.round(DEATH_K * Math.pow(deathLerpT - DEATH_A, 2) - DEATH_K * DEATH_A * DEATH_A);
+    }
     public void draw(Graphics g, GameContext ctx) {
         BufferedImage spritesheet = animationMap.get(state);
         if (spritesheet == null)
             throw new RuntimeException("PLAYER ANIMATION SPRITESHEET NULL");
         int[] playerScreenCoords = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
         playerScreenCoords[1] -= 5; // because the stag height is 41 and the grid height is 32
+        playerScreenCoords[0] += DEATH_B * deathLerpT;
+        playerScreenCoords[1] += getDeathYOff();
         int s = GamePanel.spriteTileSize * GamePanel.drawScale;
         g.drawImage(spritesheet, 
             playerScreenCoords[0], playerScreenCoords[1], 
@@ -368,6 +381,15 @@ public class Player implements Drawable {
         renderX = x;
         renderY = y;
         renderZ = z;
+        // A fresh level start always begins with the player fully on-screen: zero the
+        // death-fall lerp so no leftover arc offset carries into the new level.
+        deathLerpT = 0;
+    }
+
+    // Sets the screen-space vertical death-fall offset applied in draw(). Game drives this
+    // each PLAYER_DYING frame and resets it to 0 on respawn/start.
+    public void setDeathLerpT(double t) {
+        this.deathLerpT = t;
     }
 
     @Override

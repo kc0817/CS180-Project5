@@ -4,6 +4,7 @@ import java.util.ArrayList;
 
 import tiles.EmptyTile;
 import tiles.Tile;
+import entities.Boar;
 
 public class Debugger implements Runnable {
     private Game game;
@@ -30,6 +31,9 @@ public class Debugger implements Runnable {
                 case "board":
                     handleBoard(parts);
                     break;
+                case "boars":
+                    for (Boar b : game.level().getBoars())
+                        IO.print(b);
                 default:
                     IO.println("Unknown command: " + parts[0]);
                     break;

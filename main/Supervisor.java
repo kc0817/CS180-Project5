@@ -32,13 +32,14 @@ import java.io.IOException;
  * </ul>
  *
  * <p>Defaults to {@link Mode#TITLE}, so on launch the user sees the (currently blank) title
- * screen until something flips the mode to {@link Mode#PLAYING}.
+ * screen until something flips the mode to {@link Mode#GAME_ACTIVE}.
  */
 public class Supervisor {
     public enum Mode {
         TITLE,
         LEVELS,
-        PLAYING
+        GAME_ACTIVE,
+        PAUSED
     }
 
     public static final int FPS = 60;
@@ -95,7 +96,7 @@ public class Supervisor {
             double dt = dtNanos / 1e9;
             prevNanos = curNanos;
             
-            if (mode == Mode.PLAYING) {
+            if (mode == Mode.GAME_ACTIVE) {
                 game.update(dt);
                 if (panel != null) {
                     panel.repaint();
@@ -143,7 +144,7 @@ public class Supervisor {
     }
 
     // The title page: a centered title label above a Play button. Play flips the CardLayout
-    // to the game wrapper and switches the Supervisor into PLAYING mode so the frame loop
+    // to the game wrapper and switches the Supervisor into GAME_ACTIVE mode so the frame loop
     // starts advancing/drawing the world.
     private JPanel buildTitleCard() {
         JPanel title = new JPanel(new BorderLayout());
@@ -157,7 +158,7 @@ public class Supervisor {
         playButton.setFocusable(false);
         playButton.addActionListener(e -> {
             cards.show(rootPane, CARD_GAME);
-            setMode(Mode.PLAYING);
+            setMode(Mode.GAME_ACTIVE);
             // The GamePanel only receives KeyEvents when focused; grab focus on the EDT.
             panel.requestFocusInWindow();
         });
@@ -174,7 +175,7 @@ public class Supervisor {
             levelButton.addActionListener(e -> {
                 game.startLevel(levelIndex);
                 cards.show(rootPane, CARD_GAME);
-                setMode(Mode.PLAYING);
+                setMode(Mode.GAME_ACTIVE);
                 panel.requestFocusInWindow();
             });
             footer.add(levelButton);
@@ -207,7 +208,7 @@ public class Supervisor {
         restartButton.setFocusable(false);
         restartButton.addActionListener(e -> {
             // Ignore presses while a wipe is already in flight to avoid re-triggering.
-            if (!game.restarting() && mode == Mode.PLAYING) {
+            if (!game.restarting() && mode == Mode.GAME_ACTIVE) {
                 game.restart(false);
             }
         });
