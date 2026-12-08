@@ -36,11 +36,6 @@ public class Game implements GameContext {
     private ArrayList<Path> levelPaths;
     private int curLevelI;
 
-    // Live tiles that need per-frame work or fast spatial lookup, all referencing the
-    // SAME instances stored in the current level's grid.
-    private ArrayList<PushableTile> pushables;
-    private ArrayList<RampTile> climbables;
-    private ArrayList<CoinTile> collectingCoins;
     // A push toward -x or -y is DEFERRED so the block never shares a cell with the
     // player; we hold the chain mid-slide here and commit it the instant the player
     // lands (see beginPushChain / commitDeferredChain). Null when none is in flight.
@@ -90,8 +85,6 @@ public class Game implements GameContext {
         player = new Player(this, start[0], start[1], start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
 
-        initLiveLists();
-        collectingCoins = new ArrayList<>();
         coinsCollected = 0;
     }
 
@@ -143,26 +136,6 @@ public class Game implements GameContext {
         }
     }
 
-    // Scans the grid once after parsing to collect the pushable/climbable references.
-    private void initLiveLists() {
-        pushables = new ArrayList<>();
-        climbables = new ArrayList<>();
-        Level level = getCurLevel();
-        for (int x = 0; x < level.getXDim(); x++) {
-            for (int y = 0; y < level.getYDim(); y++) {
-                for (int z = 0; z < level.getZDim(); z++) {
-                    Tile t = level.tileAt(x, y, z);
-                    if (t.isPushable()) {
-                        pushables.add((PushableTile) t);
-                    }
-                    if (t.isClimbable()) {
-                        climbables.add((RampTile) t);
-                    }
-                }
-            }
-        }
-    }
-
     public void setPanel(GamePanel panel) {
         this.panel = panel;
     }
@@ -201,22 +174,8 @@ public class Game implements GameContext {
     public double dt() {
         return dt;
     }
-
-    // Debug accessors: the live lists so the Debugger can inspect them.
-    public ArrayList<PushableTile> getPushables() {
-        return pushables;
-    }
-    public ArrayList<RampTile> getClimbables() {
-        return climbables;
-    }
     public int getCoinsCollected() {
         return coinsCollected;
-    }
-
-    // The coins currently playing their collect animation. GamePanel draws these in a
-    // deferred overlay pass so the rising effect is never clipped by higher-z tiles.
-    public ArrayList<CoinTile> getCollectingCoins() {
-        return collectingCoins;
     }
 
     // Advances the simulation by exactly one frame's worth of time. Pure step: it
@@ -252,19 +211,12 @@ public class Game implements GameContext {
             return;
         }
 
-        // Advance every animated tile: sliding blocks and rising coins.
-        for (PushableTile p : pushables) {
-            p.update(this);
+        for (int z = 0; z < getCurLevel().getZDim(); z++) {
+
         }
-        for (int i = 0; i < collectingCoins.size(); i++) {
-            CoinTile coin = collectingCoins.get(i);
-            coin.update(this);
-            if (coin.isFinished()) {
-                collectingCoins.remove(i--);
-                // The coin has fully collected: free its cell (its object is dropped).
-                setCell(coin.getGridX(), coin.getGridY(), coin.getGridZ(), EmptyTile.INSTANCE);
-            }
-        }
+        forEachTile(t -> {
+            t.update(this);
+        });
 
         // Advance the player's in-progress hop (if any).
         player.update();
@@ -289,6 +241,33 @@ public class Game implements GameContext {
         camera.setX(player.getX());
         camera.setY(player.getY());
         camera.setZ(player.getZ());
+    }
+
+    public void forEachTile(TileOperation r) {
+        Camera c = camera();
+
+        int z_min = Math.max(0, (int)(c.getZ() - c.getHeight()*16/9.)-1);
+        int z_max = Math.min(level().getZDim(), (int)(c.getZ() + c.getHeight()*16/9.)+1);
+        for (int z = z_min; z < z_max; z++) {
+            double[] topRight = panel.spritePanelCoordsToGridCoords(c, (int)(panel.getWidth()/2 + c.getWidth()/2 * 32 * GamePanel.drawScale), (int)(panel.getHeight()/2 - c.getHeight()/2 * 32 * GamePanel.drawScale), z);
+            double[] bottomLeft = panel.spritePanelCoordsToGridCoords(c, (int)(panel.getWidth()/2 - c.getWidth()/2 * 32 * GamePanel.drawScale), (int)(panel.getHeight()/2 + c.getHeight()/2 * 32 * GamePanel.drawScale), z);
+            double[] topLeft = panel.spritePanelCoordsToGridCoords(c, (int)(panel.getWidth()/2 - c.getWidth()/2 * 32 * GamePanel.drawScale), (int)(panel.getHeight()/2 - c.getHeight()/2 * 32 * GamePanel.drawScale), z);
+            double[] bottomRight = panel.spritePanelCoordsToGridCoords(c, (int)(panel.getWidth()/2 + c.getWidth()/2 * 32 * GamePanel.drawScale), (int)(panel.getHeight()/2 + c.getHeight()/2 * 32 * GamePanel.drawScale), z);
+
+            int y_min = Math.max(0, (int)topRight[1]-1);
+            int y_max = Math.min(level().getYDim(), (int)(bottomLeft[1])+1);
+            double leftEdge  = Math.min(topLeft[0] - topLeft[1], bottomLeft[0] - bottomLeft[1]);
+            double rightEdge = Math.max(topRight[0] - topRight[1], bottomRight[0] - bottomRight[1]);
+            double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
+            double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
+            for (int y = y_min; y < y_max; y++) {
+                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 3);
+                int x_max = Math.min(level().getXDim(), (int)Math.ceil(Math.min(rightEdge + y, bottomEdge - y)) + 1);
+                for (int x = x_min; x < x_max; x++) {
+                    r.run(level().tileAt(x, y, z));
+                }
+            }
+        }
     }
 
     public double getTimeSinceFrameUpdate() {
@@ -346,9 +325,7 @@ public class Game implements GameContext {
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
-        collectingCoins.clear();
         restNotified = false;
-        initLiveLists();
     }
 
     // Called the instant the screen is fully black after the player beats the last level.
@@ -392,12 +369,10 @@ public class Game implements GameContext {
         camera.setX(player.getX());
         camera.setY(player.getY());
         camera.setZ(player.getZ());
-        collectingCoins.clear();
         coinsCollected = 0;
         restNotified = false;
         pendingDeferredChain = null;
         restarting = false;
-        initLiveLists();
     }
 
     // When the player is idle (snapped to a tile center), consult this frame's input
@@ -474,15 +449,17 @@ public class Game implements GameContext {
         int px = player.getGridX();
         int py = player.getGridY();
         int pz = player.getGridZ();
-        for (RampTile c : climbables) {
-            if (c.getGridX() == tx && c.getGridY() == ty
-                    && c.getGridX() + c.getTeleportXOff() == px
-                    && c.getGridY() + c.getTeleportYOff() == py
-                    && c.getGridZ() + c.getTeleportZOff() == pz) {
-                return c;
-            }
-        }
-        return null;
+        RampTile[] r = {null};
+        forEachTile(t -> {
+            if (t instanceof RampTile c
+                && c.getGridX() == tx && c.getGridY() == ty
+                && c.getGridX() + c.getTeleportXOff() == px
+                && c.getGridY() + c.getTeleportYOff() == py
+                && c.getGridZ() + c.getTeleportZOff() == pz
+            ) 
+                r[0] = c;
+        });
+        return r[0];
     }
 
     // Resolves a push the destination tile has already validated as legal (via
@@ -632,11 +609,6 @@ public class Game implements GameContext {
     @Override
     public void startPlayerClimb(int entryX, int entryY, int offX, int offY, int offZ) {
         player.startClimb(entryX, entryY, offX, offY, offZ);
-    }
-
-    @Override
-    public void addCollectingCoin(CoinTile coin) {
-        collectingCoins.add(coin);
     }
 
     @Override

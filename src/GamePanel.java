@@ -236,55 +236,21 @@ public class GamePanel extends JPanel {
             }
         }
 
-        Level level = game.getCurLevel();
-        int z_min = Math.max(0, (int)(c.getZ() - c.getHeight()*16/9.)-1);
-        int z_max = Math.min(level.getZDim(), (int)(c.getZ() + c.getHeight()*16/9.)+1);
-        
         Player player = game.getPlayer();
-        int playerX = player.getGridX();
-        int playerY = player.getGridY();
-        int playerZ = player.getGridZ();
-        boolean playerDrawn = false;
-
         ArrayList<Drawable> drawables = new ArrayList<>();
+        ArrayList<Drawable> customs = new ArrayList<>();
 
-        for (int z = z_min; z < z_max; z++) {
-            double[] topRight = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 + c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 - c.getHeight()/2 * 32 * drawScale), z);
-            double[] bottomLeft = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 - c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 + c.getHeight()/2 * 32 * drawScale), z);
-            double[] topLeft = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 - c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 - c.getHeight()/2 * 32 * drawScale), z);
-            double[] bottomRight = spritePanelCoordsToGridCoords(c, (int)(getWidth()/2 + c.getWidth()/2 * 32 * drawScale), (int)(getHeight()/2 + c.getHeight()/2 * 32 * drawScale), z);
-
-            int y_min = Math.max(0, (int)topRight[1]-1);
-            int y_max = Math.min(level.getYDim(), (int)(bottomLeft[1])+1);
-            double leftEdge  = Math.min(topLeft[0] - topLeft[1], bottomLeft[0] - bottomLeft[1]);
-            double rightEdge = Math.max(topRight[0] - topRight[1], bottomRight[0] - bottomRight[1]);
-            double topEdge    = Math.min(topLeft[0] + topLeft[1], topRight[0] + topRight[1]);
-            double bottomEdge = Math.max(bottomLeft[0] + bottomLeft[1], bottomRight[0] + bottomRight[1]);
-            for (int y = y_min; y < y_max; y++) {
-                int x_min = Math.max(0, (int)Math.floor(Math.max(leftEdge + y, topEdge - y)) - 3);
-                int x_max = Math.min(level.getXDim(), (int)Math.ceil(Math.min(rightEdge + y, bottomEdge - y)) + 1);
-                for (int x = x_min; x < x_max; x++) {
-                    if (!playerDrawn && (z > playerZ
-                            || (z == playerZ && (y > playerY
-                            || (y == playerY && x > playerX))))) {
-                        insertSortedByZ(drawables, player);
-                        playerDrawn = true;
-                    }
-                    Tile tile = level.tileAt(x, y, z);
-                    if (tile.customZOrder()) {
-                        insertSortedByZ(drawables, tile);
-                    } else {
-                        drawables.add(tile);
-                    }
-                }
-            }
-        }
-
-        if (!playerDrawn) {
-            // Player sorts at or after the last visible tile: insert it so it draws on top.
-            insertSortedByZ(drawables, player);
-            playerDrawn = true;
-        }
+        game.forEachTile(t -> {
+            if (t instanceof EmptyTile)
+                return;
+            if (t.customZOrder())
+                customs.add(t);
+            else
+                drawables.add(t);
+        });
+        for (Drawable d : customs)
+            sortInRenderList(drawables, d);
+        sortInRenderList(drawables, player);
 
         for (Drawable d : drawables) {
             d.draw(g, game);
@@ -306,10 +272,6 @@ public class GamePanel extends JPanel {
         g2.fillPolygon(px, py, 4);
         g2.setColor(Color.black);
         g2.drawPolygon(px, py, 4);
-        
-        for (CoinTile coin : game.getCollectingCoins()) {
-            coin.drawCollectEffect(g, game);
-        }
 
         g2.setColor(Color.black);
         if (game.getInput().drawBlackBars) {
@@ -474,7 +436,7 @@ public class GamePanel extends JPanel {
      * (first-slot-that-does-not-exceed) placement preserves painter order among equal
      * depths.
      */
-    private void insertSortedByZ(ArrayList<Drawable> drawables, Drawable d) {
+    private void sortInRenderList(ArrayList<Drawable> drawables, Drawable d) {
         double key = d.zOrder(game);
         int i = drawables.size();
         while (i > 0 && drawables.get(i - 1).zOrder(game) > key) {

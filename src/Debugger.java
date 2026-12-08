@@ -27,12 +27,6 @@ public class Debugger implements Runnable {
                 case "board":
                     handleBoard(parts);
                     break;
-                case "pushables":
-                    printList(game.getPushables());
-                    break;
-                case "climbables":
-                    printList(game.getClimbables());
-                    break;
                 default:
                     IO.println("Unknown command: " + parts[0]);
                     break;

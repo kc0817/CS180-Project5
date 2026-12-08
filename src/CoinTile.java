@@ -46,7 +46,6 @@ public class CoinTile extends Tile {
         collecting = true;
         t = 0;
         ctx.incrementCoins();
-        ctx.addCollectingCoin(this);
     }
 
     @Override
@@ -55,6 +54,9 @@ public class CoinTile extends Tile {
             return;
         }
         t += ctx.dt() / RISE_LERP_TIME;
+
+        if (isFinished()) 
+            ctx.level().set(gridX, gridY, gridZ, EmptyTile.INSTANCE);
     }
 
     @Override
@@ -94,33 +96,23 @@ public class CoinTile extends Tile {
         // sits at its cell like any tile, so it draws normally.
         if (!collecting) {
             super.draw(g, ctx); // idle, frame-cycling coin strip
+        } else {
+            // Rising, fading coin-collect sprite once across the effect's life. t runs
+            // monotonically 0->1, so derive the frame from it (the old bug used a value that
+            // wrapped on every global frame tick and froze the animation).
+            double tc = Math.min(1.0, Math.max(0.0, t));
+            int s = GamePanel.spriteTileSize;
+            int ds = GamePanel.drawScale;
+            int frameN = Math.min((int) (tc * numFrames), numFrames - 1);
+            int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
+                    ctx.camera(), renderX(), renderY(), renderZ());
+            Graphics2D eg = (Graphics2D) g.create();
+            eg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) (1.0 - tc)));
+            eg.drawImage(ctx.coinCollectSpritesheet(),
+                    panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                    frameN * s, 0, (frameN + 1) * s, s,
+                    ctx.panel());
+            eg.dispose();
         }
-    }
-
-    /**
-     * Draws the rising/fading collect effect on top of the world. Invoked by GamePanel's
-     * overlay pass for every coin currently in Game's collecting list, after the grid loop
-     * and the player have finished, so no tile can clip the animation.
-     */
-    public void drawCollectEffect(Graphics g, GameContext ctx) {
-        if (!collecting) {
-            return;
-        }
-        // Rising, fading coin-collect sprite once across the effect's life. t runs
-        // monotonically 0->1, so derive the frame from it (the old bug used a value that
-        // wrapped on every global frame tick and froze the animation).
-        double tc = Math.min(1.0, Math.max(0.0, t));
-        int s = GamePanel.spriteTileSize;
-        int ds = GamePanel.drawScale;
-        int frameN = Math.min((int) (tc * numFrames), numFrames - 1);
-        int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
-                ctx.camera(), renderX(), renderY(), renderZ());
-        Graphics2D eg = (Graphics2D) g.create();
-        eg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) (1.0 - tc)));
-        eg.drawImage(ctx.coinCollectSpritesheet(),
-                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
-                frameN * s, 0, (frameN + 1) * s, s,
-                ctx.panel());
-        eg.dispose();
     }
 }

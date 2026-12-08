@@ -52,8 +52,6 @@ public interface GameContext {
      */
     void beginPushChain(PushableTile origin, int dirX, int dirY);
 
-    /** Register a freshly-collected coin so Game advances its effect each tick. */
-    void addCollectingCoin(CoinTile coin);
     /** Bump the collected-coin counter (scoring stays owned by Game). */
     void incrementCoins();
 
