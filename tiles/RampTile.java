@@ -6,7 +6,7 @@ import java.util.Arrays;
 import main.GameContext;
 
 /**
- * A ramp: solid, pushable AND climbable. It extends {@link PushableTile} (so a ramp
+ * A ramp: solid, pushable AND climbable. It extends {@link BoxTile} (so a ramp
  * shoved by the player slides and defers exactly like any block) and implements
  * {@link ClimbableTile} (so its ascent entry and teleport offsets travel with the very
  * object that moves — no separate climbable twin to resync).
@@ -18,7 +18,7 @@ import main.GameContext;
  * (stepping back off a ramp you are standing on top of) spans two cells, so it stays in
  * Game and drives this class through the {@link ClimbableTile} interface.
  */
-public class RampTile extends PushableTile {
+public class RampTile extends Tile {
     // which sides may be entered, indexed {-x, -y, +x, +y}
     private final boolean[] climbSides;
     private final int teleportXOff;
@@ -29,16 +29,11 @@ public class RampTile extends PushableTile {
                     int spritesheetX, int spritesheetY,
                     int gridX, int gridY, int gridZ,
                     boolean[] climbSides, int teleportXOff, int teleportYOff, int teleportZOff) {
-        super(name, spritesheet, spritesheetX, spritesheetY, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
         this.climbSides = climbSides;
         this.teleportXOff = teleportXOff;
         this.teleportYOff = teleportYOff;
         this.teleportZOff = teleportZOff;
-    }
-
-    @Override
-    public boolean isClimbable() {
-        return true;
     }
 
     public boolean enterableFrom(int relX, int relY) {
@@ -72,19 +67,21 @@ public class RampTile extends PushableTile {
         int lz = gridZ + teleportZOff;
         return ctx.inBounds(lx, ly, lz) && !ctx.isSolidAt(lx, ly, lz);
     }
+    @Override
+    public boolean isWall() {
+        return true;
+    }
 
     @Override
     public boolean canEnter(GameContext ctx, int dirX, int dirY) {
-        return ascentLegal(ctx, dirX, dirY) || super.canEnter(ctx, dirX, dirY);
+        return ascentLegal(ctx, dirX, dirY);
     }
 
     @Override
     public void enter(GameContext ctx, int dirX, int dirY) {
-        if (ascentLegal(ctx, dirX, dirY)) {
+        if (ascentLegal(ctx, dirX, dirY))
             ctx.startPlayerClimb(dirX, dirY, teleportXOff, teleportYOff, teleportZOff);
-        } else {
-            super.enter(ctx, dirX, dirY); // push it like a block
-        }
+        
     }
 
     @Override

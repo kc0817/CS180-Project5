@@ -18,7 +18,7 @@ import tiles.CoinTile;
 import tiles.EmptyTile;
 import tiles.GoalTile;
 import tiles.ImmovableTile;
-import tiles.PushableTile;
+import tiles.BoxTile;
 import tiles.RampTile;
 import tiles.Tile;
 import tiles.TileOperation;
@@ -54,7 +54,7 @@ public class Game implements GameContext {
     // A push toward -x or -y is DEFERRED so the block never shares a cell with the
     // player; we hold the chain mid-slide here and commit it the instant the player
     // lands (see beginPushChain / commitDeferredChain). Null when none is in flight.
-    private ArrayList<PushableTile> pendingDeferredChain;
+    private ArrayList<BoxTile> pendingDeferredChain;
 
     // Total COLLECTABLE coins the player has come to rest on. A coin tile replaces its
     // grid cell only after its collect animation finishes, so CoinTile.onArrive guards
@@ -85,7 +85,6 @@ public class Game implements GameContext {
 
     private BufferedImage tileSpritesheet;
     private BufferedImage coinSpritesheet;
-    private BufferedImage coinCollectSpritesheet;
 
     public Game() {
         state = State.PLAYING;
@@ -109,7 +108,6 @@ public class Game implements GameContext {
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
             coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
-            coinCollectSpritesheet = ImageIO.read(new File("assets/misc/coinCollect.png"));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read a spritesheet", e);
         }
@@ -120,30 +118,52 @@ public class Game implements GameContext {
      * one place that knows the numeric vocabulary of the level format; everything
      * downstream deals in Tile objects and their behaviour, not codes.
      */
-    private Tile makeTile(int code, int x, int y, int z) {
+    private Tile makeTile(String code, int x, int y, int z) {
         switch (code) {
-            case 0:
+            case "e":
                 return EmptyTile.INSTANCE; // shared flyweight; its grid cell is unused
-            case 1:
+            case "g":
                 return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z);
-            case 2:
+            case "lg":
+                return new ImmovableTile("leafy grass", tileSpritesheet, 2, 3, x, y, z);
+            
+            case "d":
                 return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z);
-            case 3:
-                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z);
-            case 4:
-                return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z);
-            case 5:
-                return new PushableTile("rock", tileSpritesheet, 3, 5, x, y, z);
-            case 6: {
-                // rightRamp: pushable AND climbable. Enterable from +x side, teleports
-                // the climber by (-1,0,+1) (up toward -x).
+            case "dl":
+                return new ImmovableTile("dirtL", tileSpritesheet, 0, 0, x, y, z);
+            case "du":
+                return new ImmovableTile("dirtU", tileSpritesheet, 5, 0, x, y, z);
+            case "dr":
+                return new ImmovableTile("dirtR", tileSpritesheet, 1, 0, x, y, z);
+            case "dd":
+                return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z);
+            case "s":
+                return new ImmovableTile("stone", tileSpritesheet, 8, 5, x, y, z);
+            case "box":
+                return new BoxTile("box", tileSpritesheet, 11, 3, x, y, z);
+            case "er": {
                 boolean[] sides = {false, false, true, false}; // {-x,-y,+x,+y}
-                return new RampTile("rightRamp", tileSpritesheet, 12, 0, x, y, z,
+                return new RampTile("eastRamp", tileSpritesheet, 12, 0, x, y, z,
                         sides, -1, 0, 1);
             }
-            case 7:
+            case "sr": {
+                boolean[] sides = {false, false, false, true}; // {-x,-y,+x,+y}
+                return new RampTile("southRamp", tileSpritesheet, 11, 0, x, y, z,
+                        sides, 0, -1, 1);
+            }
+            case "wr": {
+                boolean[] sides = {true, false, false, false}; // {-x,-y,+x,+y}
+                return new RampTile("westRamp", tileSpritesheet, 11, 1, x, y, z,
+                        sides, 1, 0, 1);
+            }
+            case "nr": {
+                boolean[] sides = {false, true, false, false}; // {-x,-y,+x,+y}
+                return new RampTile("northRamp", tileSpritesheet, 12, 1, x, y, z,
+                        sides, 0, 1, 1);
+            }
+            case "c":
                 return new CoinTile("coin", coinSpritesheet, 0, 0, 8, x, y, z);
-            case 8:
+            case "goal":
                 return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z);
             default:
                 throw new IllegalStateException("No tile defined for code " + code
@@ -274,15 +294,15 @@ public class Game implements GameContext {
                 if (pendingDeferredChain != null && !player.isBusy()) {
                     commitDeferredChain();
                 }
-                // If the player is now idle and nothing solid is beneath it, fall.
-                // Gravity is checked BEFORE input so that a held key cannot override the
-                // obligation to fall when stepping onto an unsupported tile.
-                applyGravity();
                 // Fire the rest effect (coins, the goal) BEFORE starting the next hop: with
                 // a direction key held the player re-hops the same frame it lands, so
                 // running this after tryStartHop found the player busy and SKIPPED the tile
                 // just entered (the "run past a coin, it never collects" bug).
                 arrivalEffect();
+                // If the player is now idle and nothing solid is beneath it, fall.
+                // Gravity is checked BEFORE input so that a held key cannot override the
+                // obligation to fall when stepping onto an unsupported tile.
+                applyGravity();
                 // Once this cell's effect has resolved, a held direction key may start the
                 // next hop, gated by the destination tile's own canEnter/enter behaviour.
                 tryStartHop();
@@ -338,12 +358,6 @@ public class Game implements GameContext {
     public double playerSpeed() {
         return player.speed;
     }
-
-    @Override
-    public BufferedImage coinCollectSpritesheet() {
-        return coinCollectSpritesheet;
-    }
-
     @Override
     public void restart(boolean success) {
         // Don't change curLevelI here: doing so would make getCurLevel() return the NEXT
@@ -527,19 +541,19 @@ public class Game implements GameContext {
     // block never share a cell mid-move; commitDeferredChain finishes the deferred one
     // the frame the player lands.
     @Override
-    public void beginPushChain(PushableTile origin, int dirX, int dirY) {
+    public void beginPushChain(BoxTile origin, int dirX, int dirY) {
         int tz = origin.getGridZ();
-        ArrayList<PushableTile> chain = new ArrayList<>();
+        ArrayList<BoxTile> chain = new ArrayList<>();
         chain.add(origin);
         int fx = origin.getGridX() + dirX;
         int fy = origin.getGridY() + dirY;
         while (isPushableAt(fx, fy, tz)) {
-            chain.add((PushableTile) tileAt(fx, fy, tz));
+            chain.add((BoxTile) tileAt(fx, fy, tz));
             fx += dirX;
             fy += dirY;
         }
         if (dirX < 0 || dirY < 0) {
-            for (PushableTile p : chain) {
+            for (BoxTile p : chain) {
                 p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
             }
             pendingDeferredChain = chain;
@@ -551,7 +565,7 @@ public class Game implements GameContext {
     // Completes a deferred push: advances every block in the chain to its target cell and
     // rewrites the grid. Called the frame the pushing player lands.
     private void commitDeferredChain() {
-        ArrayList<PushableTile> chain = pendingDeferredChain;
+        ArrayList<BoxTile> chain = pendingDeferredChain;
         pendingDeferredChain = null;
         shiftChainNow(chain, 0, 0, 0);
     }
@@ -562,11 +576,11 @@ public class Game implements GameContext {
     // near-to-far: clear every source cell first, then place each (moved) block at its
     // NEW cell. Because the object itself is the cell, relocating the reference keeps the
     // climbable identity of a moved ramp perfectly in sync — no twin bookkeeping.
-    private void shiftChainNow(ArrayList<PushableTile> chain, int dirX, int dirY, int tz) {
-        for (PushableTile p : chain) {
+    private void shiftChainNow(ArrayList<BoxTile> chain, int dirX, int dirY, int tz) {
+        for (BoxTile p : chain) {
             setCell(p.getGridX(), p.getGridY(), p.getGridZ(), EmptyTile.INSTANCE);
         }
-        for (PushableTile p : chain) {
+        for (BoxTile p : chain) {
             if (dirX != 0 || dirY != 0) {
                 p.pushTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
             } else {
@@ -623,6 +637,10 @@ public class Game implements GameContext {
 
     public Level getCurLevel() {
         return levels.get(curLevelI);
+    }
+
+    public BufferedImage coinSpritesheet() {
+        return coinSpritesheet;
     }
 
     // --- GameContext world queries (bounds-safe) ---
@@ -766,12 +784,12 @@ public class Game implements GameContext {
                         + " value(s) in z-level " + currentZ + ", row " + currentY + ".");
             }
             for (int xx = 0; xx < dims[0]; xx++) {
-                if (tokens[xx].equals("b")) {
+                if (tokens[xx].equals("boar")) {
                     boars.add(new Boar(this, xx, currentY, currentZ));
                     board[xx][currentY][currentZ] = EmptyTile.INSTANCE;
                 }
                 else
-                    board[xx][currentY][currentZ] = makeTile(Integer.parseInt(tokens[xx]), xx, currentY, currentZ);
+                    board[xx][currentY][currentZ] = makeTile(tokens[xx], xx, currentY, currentZ);
             }
             currentY++;
         }

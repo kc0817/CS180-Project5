@@ -21,7 +21,7 @@ import main.GameContext;
  * The render position is overridden to follow the slide animation, so drawing is just
  * the {@link Tile} default sprite at the lerped cell.
  */
-public class PushableTile extends Tile {
+public class BoxTile extends Tile {
     // Visual slide state (was Pushable). Logical grid stays at the source until the
     // chain is committed; render lerps source -> target the whole time.
     protected boolean lerping;
@@ -30,7 +30,7 @@ public class PushableTile extends Tile {
     protected int targetX, targetY, targetZ;
     protected double t;
 
-    public PushableTile(String name, BufferedImage spritesheet,
+    public BoxTile(String name, BufferedImage spritesheet,
                         int spritesheetX, int spritesheetY,
                         int gridX, int gridY, int gridZ) {
         super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
@@ -44,11 +44,6 @@ public class PushableTile extends Tile {
 
     @Override
     public boolean isSolid() {
-        return true;
-    }
-
-    @Override
-    public boolean isPushable() {
         return true;
     }
 

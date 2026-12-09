@@ -2,7 +2,7 @@ package main;
 
 import java.awt.image.BufferedImage;
 
-import tiles.PushableTile;
+import tiles.BoxTile;
 import tiles.Tile;
 
 /**
@@ -51,15 +51,12 @@ public interface GameContext {
      * Resolve a push that started on {@code origin}, moving in (dirX,dirY): gather the
      * full chain of blocks and either commit it now (+x/+y) or register it as a deferred
      * slide (-x/-y) that lands the frame the pushing player arrives. Only called after
-     * {@link PushableTile#canEnter} confirmed the line is clear.
+     * {@link BoxTile#canEnter} confirmed the line is clear.
      */
-    void beginPushChain(PushableTile origin, int dirX, int dirY);
+    void beginPushChain(BoxTile origin, int dirX, int dirY);
 
     /** Bump the collected-coin counter (scoring stays owned by Game). */
     void incrementCoins();
-
-    // --- Sprites a few tiles need for custom drawing (the coin-collect flash) ---
-    BufferedImage coinCollectSpritesheet();
 
     // so that certain tiles can trigger game restarts/progressions
     void restart(boolean success);

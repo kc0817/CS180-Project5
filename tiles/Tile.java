@@ -109,10 +109,6 @@ public abstract class Tile implements Drawable {
     public boolean isPushable() {
         return false;
     }
-    /** May the player climb/teleport through me (see the Climbable interface). */
-    public boolean isClimbable() {
-        return false;
-    }
 
     // --- Move / arrival hooks (defaults describe an ordinary passable tile) ---
     public boolean canEnter(GameContext ctx, int dirX, int dirY) {

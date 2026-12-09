@@ -112,7 +112,7 @@ public class CoinTile extends Tile {
                     ctx.camera(), renderX(), renderY(), renderZ());
             Graphics2D eg = (Graphics2D) g.create();
             eg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) (1.0 - tc)));
-            eg.drawImage(ctx.coinCollectSpritesheet(),
+            eg.drawImage(getSpritesheet(),
                     panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
                     frameN * s, 0, (frameN + 1) * s, s,
                     ctx.panel());

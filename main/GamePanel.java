@@ -299,19 +299,19 @@ public class GamePanel extends JPanel {
         Graphics2D g2 = (Graphics2D)g;
         Player p = player;
         
-        double rx = p.getX();
-        double ry = p.getY();
-        double rz = p.getZ();
-        int[] c0 = nonSpriteGridCoordsToPanelCoords(c, rx,     ry,     rz);
-        int[] c1 = nonSpriteGridCoordsToPanelCoords(c, rx + 1, ry,     rz);
-        int[] c2 = nonSpriteGridCoordsToPanelCoords(c, rx + 1, ry + 1, rz);
-        int[] c3 = nonSpriteGridCoordsToPanelCoords(c, rx,     ry + 1, rz);
-        int[] px = {c0[0], c1[0], c2[0], c3[0]};
-        int[] py = {c0[1], c1[1], c2[1], c3[1]};
-        g2.setColor(new Color(0, 0, 0, 90));
-        g2.fillPolygon(px, py, 4);
-        g2.setColor(Color.black);
-        g2.drawPolygon(px, py, 4);
+        // double rx = p.getX();
+        // double ry = p.getY();
+        // double rz = p.getZ();
+        // int[] c0 = nonSpriteGridCoordsToPanelCoords(c, rx,     ry,     rz);
+        // int[] c1 = nonSpriteGridCoordsToPanelCoords(c, rx + 1, ry,     rz);
+        // int[] c2 = nonSpriteGridCoordsToPanelCoords(c, rx + 1, ry + 1, rz);
+        // int[] c3 = nonSpriteGridCoordsToPanelCoords(c, rx,     ry + 1, rz);
+        // int[] px = {c0[0], c1[0], c2[0], c3[0]};
+        // int[] py = {c0[1], c1[1], c2[1], c3[1]};
+        // g2.setColor(new Color(0, 0, 0, 90));
+        // g2.fillPolygon(px, py, 4);
+        // g2.setColor(Color.black);
+        // g2.drawPolygon(px, py, 4);
 
         g2.setColor(Color.black);
         if (game.getInput().drawBlackBars) {
@@ -320,8 +320,8 @@ public class GamePanel extends JPanel {
             g2.fillRect(0, screenHeight + top, getWidth(), top);
             g2.fillRect(screenWidth + left, 0, left, getHeight());
 
-            g2.drawLine(0, getHeight()/2, getWidth(), getHeight()/2);
-            g2.drawLine(getWidth()/2, 0, getWidth()/2, getHeight());
+            // g2.drawLine(0, getHeight()/2, getWidth(), getHeight()/2);
+            // g2.drawLine(getWidth()/2, 0, getWidth()/2, getHeight());
         } else {
             g2.drawRect(left, top, screenWidth, screenHeight);
         }
@@ -349,7 +349,7 @@ public class GamePanel extends JPanel {
         if (uiFont == null || game == null) {
             return;
         }
-        BufferedImage coinSprite = game.coinCollectSpritesheet();
+        BufferedImage coinSprite = game.coinSpritesheet();
         if (coinSprite == null) {
             return;
         }
