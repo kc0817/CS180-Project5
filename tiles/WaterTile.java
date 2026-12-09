@@ -7,7 +7,7 @@ import misc.Drawable;
 
 /**
  * Purely decorative water drawn around the outside of the map to fill the screen's empty
- * corners. It is NEVER stored in a {@link main.Level} board, so collision, boars, camera
+ * corners. It is NEVER stored in a {@link main.Level} board, so collision, wolves, camera
  * clamping and level files are unaffected; {@link main.GamePanel} creates these each paint
  * for the visible cells that fall outside the board and sorts them in with everything else.
  */

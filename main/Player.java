@@ -196,7 +196,7 @@ public class Player implements Drawable {
     }
 
     // The death fall in screen px, t seconds after death: a short hop up, then a parabolic
-    // drop, drifting right. Static so a dying Boar plays the exact same arc.
+    // drop, drifting right. Static so a dying Wolf plays the exact same arc.
     public static int deathXOff(double t) {
         return (int) Math.round(DEATH_B * t);
     }

@@ -21,13 +21,11 @@ Oracle: run + test
 Oracle: eyes + run
 7. Restarting + level skipping
 Oracle: eyes + run
-8. Twist 1: breakable objects
-Oracle: test + run
 9. Add in goat enemy
 Oracle: test + run
-10. Twist 2: Pushable objects
+10. Twist: Pushable objects
 Oracle: test + run
-11. Add in vines enemy
+11. NEED TO THINK OF NEW ENEMY TYPE
 Oracle: test + run
 12. Add coins
 Oracle: test + run

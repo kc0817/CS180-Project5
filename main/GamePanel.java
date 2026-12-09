@@ -14,6 +14,7 @@ import misc.Drawable;
 import tiles.EmptyTile;
 import tiles.WaterTile;
 import entities.Boar;
+import entities.Wolf;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -283,6 +284,8 @@ public class GamePanel extends JPanel {
         });
         addWater(drawables, c);
         drawables.add(player);
+        for (Wolf w : game.level().getWolves())
+            drawables.add(w);
         for (Boar b : game.level().getBoars())
             drawables.add(b);
         // Back to front: plane x+y, then z bottom-up (see Drawable.depthKey). The sort is

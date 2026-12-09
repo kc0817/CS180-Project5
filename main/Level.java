@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import tiles.EmptyTile;
 import tiles.Tile;
 import entities.Boar;
+import entities.Wolf;
 
 /**
  * A level's data: the 3D grid of {@link Tile} objects plus the player's start and the
@@ -20,16 +21,21 @@ import entities.Boar;
 public class Level {
     private final Tile[][][] board;
     private int[] start;
+    private ArrayList<Wolf> wolves;
     private ArrayList<Boar> boars;
 
-    public Level(Tile[][][] board, int[] start, ArrayList<Boar> boars) {
+    public Level(Tile[][][] board, int[] start, ArrayList<Wolf> wolves, ArrayList<Boar> boars) {
         this.board = board;
         this.start = start;
+        this.wolves = wolves;
         this.boars = boars;
     }
 
     public int[] getStart() {
         return start;
+    }
+    public ArrayList<Wolf> getWolves() {
+        return wolves;
     }
     public ArrayList<Boar> getBoars() {
         return boars;

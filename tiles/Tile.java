@@ -143,7 +143,7 @@ public abstract class Tile implements Drawable {
     @Override
     public double zOrder(Game game) {
         // A tile whose render position has left its grid cell (a sliding box, a rising
-        // coin) is mid-move and sorts like the player/boar; see Drawable.depthKey.
+        // coin) is mid-move and sorts like the player/wolf; see Drawable.depthKey.
         boolean moving = renderX() != gridX || renderY() != gridY || renderZ() != gridZ;
         return Drawable.depthKey(game, renderX(), renderY(), renderZ(), moving);
     }

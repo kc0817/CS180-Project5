@@ -24,7 +24,7 @@ public interface Drawable {
      * Cells with the same plane and z sit side by side on screen and never overlap, so x is
      * only a deterministic tiebreaker there.
      *
-     * <p>Something {@code moving} (player, boar, sliding box, rising coin) can sit between
+     * <p>Something {@code moving} (player, wolf, sliding box, rising coin) can sit between
      * two planes or z levels. It ranks in the FORWARD plane and the UPPER z level (ceil), so
      * e.g. the floor tile it is hopping onto never draws over it; and it draws BEFORE the
      * static tiles of that same plane and z, since one of those can be in front of the cell

@@ -1,51 +1,51 @@
 10 10 5
-9 9 1
+0 0 1
 
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
-d    d    d    d    d    d    d    d    d    d
+s    s    s    s    s    s    d2   d2   d2   d2
+s    s    s    s    s    s    d2   d2   d2   d2
+s    s    s    s    s    s    d2   d2   d2   d2
+s    s    s    s    s    s    d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
 
-goal e    boar e    e    e    e    e    e    e
-s    s    e    e    e    e    e    e    e    e
+e    wr   e    e    g    e    g    d2   d2   d2
+e    box  e    e    box  e    g    d2   d2   d2
+nr   e    e    e    e    l    g    d2   d2   d2
+g    g    g    g    g    d    g    d2   d2   d2
+g    g    g    g    g    d    g    d2   d2   d2
+g    g    g    g    g    d    g    d2   d2   d2
+g    g    g    g    g    d    g    g    e    e
+g    g    g    g    g    d    g    g    wolf c
+g    g    g    g    g    d    g    g    e    e
+g    g    g    g    g    d    g    er   e    e
+
+e    e    e    e    c    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+box  box  box  box  box  s    e    d2   d2   d2
+e    e    e    wolf e    s    e    e    e    e
+e    e    e    wr   e    s    e    e    e    e
+e    e    e    e    e    s    e    e    e    e
+c    e    e    e    e    s    e    e    e    e
+
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    wr   dg   dg
 e    e    e    e    e    e    e    e    e    e
 e    e    e    e    e    e    e    e    e    e
 e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    s    s    e
 e    e    e    e    e    e    e    e    e    e
 
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-e    e    e    e    e    e    e    e    e    e
-
-e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    wolf goal
 e    e    e    e    e    e    e    e    e    e
 e    e    e    e    e    e    e    e    e    e
 e    e    e    e    e    e    e    e    e    e

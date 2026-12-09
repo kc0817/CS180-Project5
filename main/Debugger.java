@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import tiles.EmptyTile;
 import tiles.Tile;
 import entities.Boar;
+import entities.Wolf;
 
 public class Debugger implements Runnable {
     private Game game;
@@ -31,9 +32,13 @@ public class Debugger implements Runnable {
                 case "board":
                     handleBoard(parts);
                     break;
+                case "wolves":
+                    for (Wolf w : game.level().getWolves())
+                        IO.print(w);
                 case "boars":
                     for (Boar b : game.level().getBoars())
-                        IO.print(b);
+                        IO.println(b);
+                    break;
                 default:
                     IO.println("Unknown command: " + parts[0]);
                     break;

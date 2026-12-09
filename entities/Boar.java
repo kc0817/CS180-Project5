@@ -1,9 +1,8 @@
 package entities;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 
@@ -15,40 +14,35 @@ import java.awt.Graphics;
 import main.Game;
 import main.GameContext;
 import main.GamePanel;
-import main.Level;
 import main.Player;
 import misc.Drawable;
-import tiles.EmptyTile;
-import tiles.GoalTile;
 
 /**
- * A turn-based enemy. The boar never moves on its own clock: every time the player starts
- * a move, Game calls {@link #takeTurn} and the boar steps one cell, animating at the
- * player's speed so both finish together. It chases the player along a shortest path
- * (breadth-first search over the cells a boar can stand on) when the player is within
- * {@link #chaseRadius} steps, and wanders randomly otherwise.
+ * A turn-based enemy that patrols a fixed route. Like the wolf it never moves on its own
+ * clock: every time the player starts a move, Game calls {@link #takeTurn} and the boar
+ * steps one cell along its path, animating at the player's speed so both finish together.
+ *
+ * <p>The path is a list of CORNER points ({x, y}) on a single z level. The boar spawns on
+ * the first point and walks in a straight line toward the next one, one cell per turn;
+ * after the last point it heads back to the first, looping forever. Consecutive points
+ * (including last -> first) must therefore share an x or a y. If the next cell is blocked
+ * (a box, a wolf, another boar, a wall, or a gap in the floor) the boar turns around and
+ * walks the route the other way; if both ways are blocked it waits.
+ *
+ * <p>The player dies if it ends a turn on the boar's cell, or if the two swap cells.
  */
 public class Boar implements Drawable {
-    public static final int idleRadius = 2; // currently ignored by movement
-    // How close the player must be for the boar to chase, in path steps (cells the boar
-    // would actually walk, around walls), not straight-line distance.
-    public static final int chaseRadius = 10;
-
-    // The four steps a boar can take on a turn: +x, -x, +y, -y.
-    private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-
-    // Mirrors Player.State, except the moving animation is named CHARGE rather than
-    // WALK. The four cardinal faces map to the boar spritesheet orientations exactly
-    // as the player's do: W -> NW, N -> NE, E -> SE, S -> SW.
+    // Two animations, walk and idle, each with the four cardinal faces. They map to the
+    // boar spritesheet orientations as the player's do: W -> NW, N -> NE, E -> SE, S -> SW.
     public enum State {
         IDLE_W,
         IDLE_N,
         IDLE_E,
         IDLE_S,
-        CHARGE_W,
-        CHARGE_N,
-        CHARGE_E,
-        CHARGE_S
+        WALK_W,
+        WALK_N,
+        WALK_E,
+        WALK_S
     }
     private State state;
     private int frameNum;
@@ -56,37 +50,35 @@ public class Boar implements Drawable {
 
     private Game game;
 
-    // Logical grid position: the cell the boar occupies. These are integers, so the
-    // boar can only ever "live" on tile centers.
+    // The patrol route's corner points, each {x, y}, all on layer gridZ.
+    private final ArrayList<int[]> path;
+    // Index into path of the corner the boar is currently walking toward.
+    private int target;
+    // +1 walks the path in list order, -1 walks it backwards (after turning around).
+    private int dir = 1;
+
+    // Logical grid position: the cell the boar occupies. Boars never change height.
     private int gridX;
     private int gridY;
-    private int gridZ;
+    private final int gridZ;
 
     // The current one-cell move: render lerps (startX,startY) -> (endX,endY) as moveT goes
     // 0 -> 1. The logical grid stays on the start cell until the move ends; endX/endY is
-    // the cell the boar is headed to (equal to the grid cell when idle), which other boars
-    // treat as taken when picking their own move.
+    // the cell the boar is headed to (equal to the grid cell when idle), which wolves and
+    // other boars treat as taken.
     private int startX, endX;
     private int startY, endY;
     private boolean moving;
     private double moveT;
-    // Set when this turn's move swaps cells with the player's move (each walks into the
-    // other's cell): they pass through each other, so it counts as a hit at the midpoint.
+    // Set when this turn's move swaps cells with the player's move: they pass through each
+    // other, so it counts as a hit at the midpoint.
     private boolean swapHit;
 
-    // Crushed by a falling box: the boar plays the player's death fall (Player.deathXOff /
-    // deathYOff, in screen space) from where it was hit, takes no part in the game while
-    // falling (no turns, no hits, claims no cells), and Game removes it once it has
-    // dropped out of the bottom of the panel.
+    // Crushed by a falling box: same death fall as the wolf (see Wolf.crush).
     private boolean dying;
     private double deathT;
 
-    // the spawn coordinate (so the boar doesn't stray from this area)
-    private int sourceX, sourceY, sourceZ;
-
-    // Continuous world position used for rendering/z-ordering. x/y sit at the center
-    // of a tile (grid + 0.5) when snapped; z is the integer height. getX/getY/getZ
-    // return these. For now they simply track the grid position (no movement).
+    // Continuous world position used for rendering/z-ordering.
     private double renderX;
     private double renderY;
     private double renderZ;
@@ -94,30 +86,62 @@ public class Boar implements Drawable {
     private double timeSinceLastFrameUpdate;
     private HashMap<State, BufferedImage> animationMap;
 
-    public Boar(Game game, int gridX, int gridY, int gridZ) {
+    /**
+     * @param game the running game
+     * @param path the patrol route's corner points, each {x, y}; the boar spawns on the
+     *             first. Consecutive points (and the last and first) must share an x or a y.
+     * @param z    the layer the boar walks on
+     */
+    public Boar(Game game, List<int[]> path, int z) {
+        if (path == null || path.isEmpty()) {
+            throw new IllegalArgumentException("Boar path needs at least one point");
+        }
+        this.path = new ArrayList<>();
+        for (int[] p : path) {
+            if (p == null || p.length != 2) {
+                throw new IllegalArgumentException("Boar path points must be {x, y}");
+            }
+            this.path.add(new int[] {p[0], p[1]});
+        }
+        for (int i = 0; i < this.path.size(); i++) {
+            int[] a = this.path.get(i);
+            int[] b = this.path.get((i + 1) % this.path.size());
+            if (a[0] != b[0] && a[1] != b[1]) {
+                throw new IllegalArgumentException("Boar path points (" + a[0] + "," + a[1]
+                        + ") and (" + b[0] + "," + b[1]
+                        + ") must share an x or a y (the path loops from the last point to the first)");
+            }
+        }
+
         this.game = game;
-        state = State.IDLE_S;
         numAnimationFramesMap = new HashMap<>();
         // The boar idle strips hold 7 frames and the run strips hold 4.
         numAnimationFramesMap.put(State.IDLE_W, 7);
         numAnimationFramesMap.put(State.IDLE_N, 7);
         numAnimationFramesMap.put(State.IDLE_E, 7);
         numAnimationFramesMap.put(State.IDLE_S, 7);
-        numAnimationFramesMap.put(State.CHARGE_W, 4);
-        numAnimationFramesMap.put(State.CHARGE_N, 4);
-        numAnimationFramesMap.put(State.CHARGE_E, 4);
-        numAnimationFramesMap.put(State.CHARGE_S, 4);
-        
-        
-        sourceX = this.gridX = gridX;
-        sourceY = this.gridY = gridY;
-        sourceZ = this.gridZ = gridZ;
-        // Snap the render position to the center of the starting cell.
-        this.renderX = gridX;
-        this.renderY = gridY;
-        this.renderZ = gridZ;
+        numAnimationFramesMap.put(State.WALK_W, 4);
+        numAnimationFramesMap.put(State.WALK_N, 4);
+        numAnimationFramesMap.put(State.WALK_E, 4);
+        numAnimationFramesMap.put(State.WALK_S, 4);
+
+        int[] spawn = this.path.get(0);
+        gridX = spawn[0];
+        gridY = spawn[1];
+        gridZ = z;
+        renderX = gridX;
+        renderY = gridY;
+        renderZ = gridZ;
         endX = gridX;
         endY = gridY;
+        target = 0;
+
+        // Face the first leg of the route.
+        state = State.IDLE_S;
+        int[] d = nextStep();
+        if (d != null) {
+            state = idleFacing(d[0], d[1]);
+        }
 
         animationMap = new HashMap<State, BufferedImage>();
         try {
@@ -131,13 +155,13 @@ public class Boar implements Drawable {
             animationMap.put(State.IDLE_S,
                 ImageIO.read(new File(boarPath + "boar_SW_idle_strip.png")));
 
-            animationMap.put(State.CHARGE_W,
+            animationMap.put(State.WALK_W,
                 ImageIO.read(new File(boarPath + "boar_NW_run_strip.png")));
-            animationMap.put(State.CHARGE_N,
+            animationMap.put(State.WALK_N,
                 ImageIO.read(new File(boarPath + "boar_NE_run_strip.png")));
-            animationMap.put(State.CHARGE_E,
+            animationMap.put(State.WALK_E,
                 ImageIO.read(new File(boarPath + "boar_SE_run_strip.png")));
-            animationMap.put(State.CHARGE_S,
+            animationMap.put(State.WALK_S,
                 ImageIO.read(new File(boarPath + "boar_SW_run_strip.png")));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read boar spritesheets: assets/boar/", e);
@@ -170,116 +194,78 @@ public class Boar implements Drawable {
 
     /**
      * The boar's turn, taken the moment the player starts a move from {@code playerFrom}
-     * to {@code playerTo} (each {x, y, z}). The boar heads for {@code playerTo}, where the
-     * player will be when this turn's moves finish: it takes one step along a shortest
-     * path there. If the player is unreachable or farther than chaseRadius steps, it
-     * wanders one step in a random legal direction instead; if it has no useful step at
-     * all, it stays put this turn. Exception: on a ramp move (the player changes height)
-     * a boar already standing on the landing cell steps off it instead of waiting there.
+     * to {@code playerTo} (each {x, y, z}). The boar steps one cell along its route. If
+     * that cell is blocked it turns around and steps the other way instead; if that is
+     * blocked too it waits (still facing the new way) and tries again next turn. The
+     * player never blocks it: walking into the player is how it kills.
      */
     public void takeTurn(int[] playerFrom, int[] playerTo) {
         if (moving || dying) {
             return;
         }
-        // A ramp move (climb or descent, so the player changes height) whose landing cell
-        // this boar is standing on: the boar steps off it to a random open neighbour
-        // instead of waiting there for the player. If it is boxed in it stays, and the
-        // player lands on it. (Walking into a boar on flat ground still kills.)
-        boolean rampMove = playerFrom[2] != playerTo[2];
-        boolean onLanding = gridX == playerTo[0] && gridY == playerTo[1] && gridZ == playerTo[2];
-        int[] d;
-        if (rampMove && onLanding) {
-            d = randomStep();
-        } else {
-            d = chaseStep(playerTo);
-            if (d == null) {
-                d = randomStep();
+        int[] d = nextStep();
+        if (d == null) {
+            return; // a one-point path (or every point the same cell): stand guard
+        }
+        if (!canMove(gridX + d[0], gridY + d[1])) {
+            turnAround();
+            d = nextStep();
+            if (d == null || !canMove(gridX + d[0], gridY + d[1])) {
+                if (d != null) {
+                    state = idleFacing(d[0], d[1]);
+                }
+                return;
             }
         }
-        if (d == null || (d[0] == 0 && d[1] == 0)) {
-            return;
-        }
-        setStateCharge(d[0], d[1]);
+        setStateWalk(d[0], d[1]);
         swapHit = endX == playerFrom[0] && endY == playerFrom[1] && gridZ == playerFrom[2]
                 && playerTo[0] == gridX && playerTo[1] == gridY && playerTo[2] == gridZ;
     }
 
-    // One step toward `target` ({x, y, z}) along a shortest path. Returns null if the target
-    // can't be reached from here within chaseRadius steps (wander instead), or {0, 0} if it
-    // can but every step that gets closer is blocked by another boar right now (wait this
-    // turn). Ties between equally short routes are broken randomly so several boars don't
-    // all follow one line.
-    private int[] chaseStep(int[] target) {
-        if (target[2] != gridZ) {
-            return null; // boars can't change height, so another layer is unreachable
+    // The one-cell step {dx, dy} toward the current target corner. If the boar is already
+    // standing on that corner, the target first moves on to the next corner in the current
+    // direction (skipping repeated points). Null if every point is the boar's own cell.
+    public int[] nextStep() {
+        int n = path.size();
+        for (int i = 0; i < n && atTarget(); i++) {
+            target = Math.floorMod(target + dir, n);
         }
-        int[][] dist = distancesTo(target[0], target[1]);
-        int here = dist[gridX][gridY];
-        if (here < 0 || here > chaseRadius) {
+        if (atTarget()) {
             return null;
         }
-        ArrayList<int[]> closer = new ArrayList<>();
-        for (int[] d : DIRS) {
-            int nx = gridX + d[0];
-            int ny = gridY + d[1];
-            // canMove also rules out off-board cells, so dist[nx][ny] is in range here.
-            if (canMove(nx, ny) && dist[nx][ny] >= 0 && dist[nx][ny] < here) {
-                closer.add(d);
-            }
-        }
-        if (closer.isEmpty()) {
-            return new int[] {0, 0};
-        }
-        return closer.get((int) (Math.random() * closer.size()));
+        int[] t = path.get(target);
+        return new int[] {Integer.signum(t[0] - gridX), Integer.signum(t[1] - gridY)};
     }
 
-    // Breadth-first search outward from (tx, ty) on the boar's layer, across every cell a
-    // boar can stand on. dist[x][y] is the number of steps from (x, y) to the target, or -1
-    // if (x, y) can't reach it. Every step costs the same, so BFS distances are shortest
-    // paths. Other boars are ignored here: they move every turn, so they only block the
-    // immediate step (checked by canMove in chaseStep).
-    private int[][] distancesTo(int tx, int ty) {
-        Level level = game.getCurLevel();
-        int w = level.getXDim();
-        int h = level.getYDim();
-        int[][] dist = new int[w][h];
-        for (int[] column : dist) {
-            Arrays.fill(column, -1);
-        }
-        if (tx < 0 || ty < 0 || tx >= w || ty >= h) {
-            return dist;
-        }
-        ArrayDeque<int[]> queue = new ArrayDeque<>();
-        dist[tx][ty] = 0;
-        queue.add(new int[] {tx, ty});
-        while (!queue.isEmpty()) {
-            int[] cell = queue.poll();
-            for (int[] d : DIRS) {
-                int nx = cell[0] + d[0];
-                int ny = cell[1] + d[1];
-                if (nx < 0 || ny < 0 || nx >= w || ny >= h
-                        || dist[nx][ny] >= 0 || !isWalkable(nx, ny)) {
-                    continue;
-                }
-                dist[nx][ny] = dist[cell[0]][cell[1]] + 1;
-                queue.add(new int[] {nx, ny});
-            }
-        }
-        return dist;
+    private boolean atTarget() {
+        int[] t = path.get(target);
+        return t[0] == gridX && t[1] == gridY;
     }
 
-    // One step in a random direction the boar can move to, or null if it is boxed in.
-    private int[] randomStep() {
-        ArrayList<int[]> legal = new ArrayList<>();
-        for (int[] d : DIRS) {
-            if (canMove(gridX + d[0], gridY + d[1])) {
-                legal.add(d);
+    // Reverses along the route: the new target is the corner the boar was walking away
+    // from. The boar always stands on the straight leg between those two corners.
+    private void turnAround() {
+        int previous = Math.floorMod(target - dir, path.size());
+        dir = -dir;
+        target = previous;
+    }
+
+    // A cell the boar may step into: open, not a ramp, with solid ground beneath, not the
+    // landing cell of a box mid-push, and not claimed by a wolf or another boar.
+    // (isSolidAt treats off-board cells as solid, so those are ruled out too.)
+    public boolean canMove(int x, int y) {
+        if (game.isSolidAt(x, y, gridZ) || game.isWallAt(x, y, gridZ)
+                || !game.isSolidAt(x, y, gridZ - 1)
+                || game.isBoxHeadingTo(x, y, gridZ)
+                || game.isWolfAt(x, y, gridZ)) {
+            return false;
+        }
+        for (Boar other : game.level().getBoars()) {
+            if (other != this && other.claims(x, y, gridZ)) {
+                return false;
             }
         }
-        if (legal.isEmpty()) {
-            return null;
-        }
-        return legal.get((int) (Math.random() * legal.size()));
+        return true;
     }
 
     public State getState() {
@@ -293,10 +279,11 @@ public class Boar implements Drawable {
             frameNum = (frameNum + 1) % numAnimationFramesMap.get(state);
         }
     }
+
     // Turn-based collision: the boar and the player collide if they swap cells this turn
     // (at the midpoint, where they meet), or once both have finished moving and stand in
-    // the same cell (both walked into the same cell, or the player walked into a boar that
-    // had nowhere to go).
+    // the same cell (the player walked onto the boar's cell, or the boar walked onto the
+    // player's).
     public boolean hitPlayer() {
         if (dying) {
             return false;
@@ -308,10 +295,10 @@ public class Boar implements Drawable {
         return !moving && !p.isBusy()
                 && gridX == p.getGridX() && gridY == p.getGridY() && gridZ == p.getGridZ();
     }
+
     // True if this boar stands in (x,y,z) once the current turn's moves finish: its
     // destination while moving, its cell otherwise. Game checks this the frame the player
-    // lands, so the catch registers even if the boar's own move commits a frame later
-    // (the two lerps accumulate dt slightly differently and can finish frames apart).
+    // lands (see Wolf.endsTurnAt for why).
     public boolean endsTurnAt(int x, int y, int z) {
         if (dying || gridZ != z) {
             return false;
@@ -319,39 +306,12 @@ public class Boar implements Drawable {
         return moving ? endX == x && endY == y : gridX == x && gridY == y;
     }
 
-    // A cell a boar can stand on (ignoring other boars): in bounds and open, with solid
-    // ground beneath it (the boar has no gravity, so it must not walk off a ledge), and
-    // not the landing cell of a box that is mid-push.
-    private boolean isWalkable(int x, int y) {
-        // isWallAt as well as isSolidAt: a ramp is a wall but not solid (the player climbs
-        // it rather than resting on it), and boars can't pass through or climb ramps.
-        // Goal tiles are off-limits too. (The solid check fails first for off-board cells,
-        // so tileAt is only reached in bounds.)
-        return !game.isSolidAt(x, y, gridZ) && !game.isWallAt(x, y, gridZ)
-                && !(game.tileAt(x, y, gridZ) instanceof GoalTile)
-                && game.isSolidAt(x, y, gridZ - 1)
-                && !game.isBoxHeadingTo(x, y, gridZ);
-    }
-
-    // A cell the boar may step into on its turn: walkable, and not already taken by
-    // another boar (where it stands or is headed).
-    public boolean canMove(int x, int y) {
-        if (!isWalkable(x, y)) {
-            return false;
-        }
-        for (Boar other : game.level().getBoars()) {
-            if (other != this && other.claims(x, y, gridZ)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    // True if this boar is standing in (x,y,z) or moving into it this turn. No other boar
-    // or pushed box may enter a claimed cell.
+    // True if this boar is standing in (x,y,z) or moving into it this turn. No wolf, other
+    // boar or pushed box may enter a claimed cell.
     public boolean claims(int x, int y, int z) {
         return !dying && gridZ == z && ((gridX == x && gridY == y) || (endX == x && endY == y));
     }
+
     /**
      * Starts the death fall. The boar freezes wherever it is drawn (mid-step if it was
      * moving) and falls from there.
@@ -381,28 +341,10 @@ public class Boar implements Drawable {
                 >= game.getPanel().getHeight() + 32.0 * GamePanel.drawScale;
     }
 
-    private boolean canSee(int x, int y, int z) {
-        if (x != gridX && y != gridY || z != gridZ)
-            return false;
-        for (int i = 1; i < Math.abs(x - gridX); i++)
-            if (game.isSolidAt(gridX + i * (int)Math.signum(x - gridX), gridY, gridZ))
-                return false;
-        for (int i = 1; i < Math.abs(y - gridY); i++)
-            if (game.isSolidAt(gridX, gridY + i * (int)Math.signum(y - gridY), gridZ))
-                return false;
-        return true;
-    }
     private int drawXOffset() {
         return GamePanel.drawScale * -4;
-        // return GamePanel.drawScale * (
-        //     state == State.IDLE_E || state == State.CHARGE_E ? -2 : 
-        //     state == State.IDLE_S || state == State.CHARGE_S ? -6 : 
-        //     state == State.IDLE_W || state == State.CHARGE_W ? -6 : 0);
     }
     private int drawYOffset() {
-        // return GamePanel.drawScale * (
-        //     state == State.IDLE_E || state == State.CHARGE_E ? -1 : 
-        //     state == State.IDLE_S || state == State.CHARGE_S ? -2 : 0);
         return GamePanel.drawScale * -1;
     }
     public void draw(Graphics g, GameContext ctx) {
@@ -410,17 +352,14 @@ public class Boar implements Drawable {
         if (spritesheet == null)
             throw new RuntimeException("BOAR ANIMATION SPRITESHEET NULL");
 
-        // The boar strips are not laid out on the fixed 32px grid the stag uses: each
-        // frame's width is the strip width divided by its frame count, and its height
-        // is the full strip height. Derive both from the loaded image so the frame box
-        // is always exact.
+        // The boar strips are not laid out on a fixed 32px grid: each frame's width is the
+        // strip width divided by its frame count, and its height is the full strip height.
         int frameW = spritesheet.getWidth() / numAnimationFramesMap.get(state);
         int frameH = spritesheet.getHeight();
         int scale = GamePanel.drawScale;
 
         int[] screen = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
-        // Bottom-align the frame with the tile cell (the panel coords sit at the tile's
-        // top-left in a spriteTileSize-tall cell), then draw at native aspect ratio.
+        // Bottom-align the frame with the tile cell, then draw at native aspect ratio.
         int drawX = screen[0] + drawXOffset();
         int drawY = screen[1] + (GamePanel.spriteTileSize - frameH) * scale + drawYOffset();
         if (dying) {
@@ -443,7 +382,7 @@ public class Boar implements Drawable {
     public double getZ() {
         return renderZ;
     }
- 
+
     // Integer grid (cell index) getters: the tile the boar occupies.
     public int getGridX() {
         return gridX;
@@ -455,74 +394,62 @@ public class Boar implements Drawable {
         return gridZ;
     }
 
-    // Snaps the boar to an absolute tile center. Useful for spawning and level setup.
-    public void setGridPosition(int x, int y, int z) {
-        gridX = x;
-        gridY = y;
-        gridZ = z;
-        renderX = x;
-        renderY = y;
-        renderZ = z;
-        endX = x;
-        endY = y;
-        moving = false;
-        swapHit = false;
-    }
     // Begins a one-cell move by (xo, yo) and faces the boar that way.
-    private void setStateCharge(int xo, int yo) {
+    private void setStateWalk(int xo, int yo) {
         startX = gridX;
         startY = gridY;
         endX = startX + xo;
         endY = startY + yo;
         moveT = 0;
         moving = true;
+        frameNum = 0; // the walk strip has fewer frames than the idle strip
         if (xo > 0) {
-            state = State.CHARGE_E;
+            state = State.WALK_E;
         } else if (xo < 0) {
-            state = State.CHARGE_W;
+            state = State.WALK_W;
         } else if (yo > 0) {
-            state = State.CHARGE_S;
+            state = State.WALK_S;
         } else if (yo < 0) {
-            state = State.CHARGE_N;
+            state = State.WALK_N;
         }
     }
+
+    // Snaps render onto the grid cell and switches to the idle animation, keeping the facing.
     private void setStateIdle() {
         renderX = gridX;
         renderY = gridY;
         renderZ = gridZ;
+        endX = gridX;
+        endY = gridY;
         switch (state) {
-            case CHARGE_N:
+            case WALK_N:
                 state = State.IDLE_N;
                 break;
-            case CHARGE_E:
+            case WALK_E:
                 state = State.IDLE_E;
                 break;
-            case CHARGE_S:
+            case WALK_S:
                 state = State.IDLE_S;
                 break;
-            case CHARGE_W:
+            case WALK_W:
                 state = State.IDLE_W;
                 break;
             default:
                 break;
         }
+        frameNum %= numAnimationFramesMap.get(state);
     }
-    public int[] getDir(State state) {
-        if (isIdle(state))
-            return new int[] {0, 0};
-        if (state == State.CHARGE_N)
-            return new int[] {0, -1};
-        if (state == State.CHARGE_E)
-            return new int[] {1, 0};
-        if (state == State.CHARGE_S)    
-            return new int[] {0, 1};
-        return new int[] {-1, 0};
-    }
-    public boolean isIdle() {
-        return state == State.IDLE_N || state == State.IDLE_E || state == State.IDLE_S || state == State.IDLE_W;
-    }
-    public boolean isIdle(State state) {
-        return state == State.IDLE_N || state == State.IDLE_E || state == State.IDLE_S || state == State.IDLE_W;
+
+    // The idle state facing the step (dx, dy).
+    private static State idleFacing(int dx, int dy) {
+        if (dx > 0) {
+            return State.IDLE_E;
+        } else if (dx < 0) {
+            return State.IDLE_W;
+        } else if (dy > 0) {
+            return State.IDLE_S;
+        }
+        return State.IDLE_N;
     }
 
     @Override
@@ -531,7 +458,7 @@ public class Boar implements Drawable {
     }
 
     public String toString() {
-        return String.format("state=%s | (%d, %d, %d) | render=%.2f, %.2f, %.2f",
-                state, gridX, gridY, gridZ, renderX, renderY, renderZ);
+        return String.format("state=%s | (%d, %d, %d) | target=%d dir=%d | render=%.2f, %.2f, %.2f",
+                state, gridX, gridY, gridZ, target, dir, renderX, renderY, renderZ);
     }
 }

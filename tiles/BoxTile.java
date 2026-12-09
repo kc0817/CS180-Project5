@@ -1,7 +1,7 @@
 package tiles;
 
 import java.awt.image.BufferedImage;
-
+import entities.Boar;
 import main.GameContext;
 
 /**
@@ -63,7 +63,7 @@ public class BoxTile extends Tile {
         // blocks behind me) along (dirX,dirY). The move is legal only if that whole
         // line ends on a free, in-bounds cell. A wall, the board edge, or a
         // non-pushable blocker anywhere along the line stops the push, and so does a
-        // boar standing in (or moving into) the cell the front block would land in.
+        // wolf or boar standing in (or moving into) the cell the front block would land in.
         // A box that is still falling can't be shoved (its cell is already the landing
         // cell, but it is visibly mid-air), and neither can a line that contains one.
         if (lerping) {
@@ -85,8 +85,10 @@ public class BoxTile extends Tile {
                 break;
             }
         }
-        // The end of the line must be free: no other solid tile, and no boar.
-        return !ctx.isSolidAt(fx, fy, gridZ) && !ctx.isBoarAt(fx, fy, gridZ);
+        // The end of the line must be free: no other solid tile, no wolf and no boar.
+        Boar b = null;
+        return !ctx.isSolidAt(fx, fy, gridZ) && !ctx.isWolfAt(fx, fy, gridZ)
+                && ((b = ctx.boarAt(fx, fy, gridZ)) == null || b.nextStep() != null);
     }
 
     @Override
@@ -127,7 +129,7 @@ public class BoxTile extends Tile {
 
     /**
      * True exactly once per fall: the first time it is called after the box has finished
-     * falling onto its landing cell. Game uses it to crush a boar there.
+     * falling onto its landing cell. Game uses it to crush a wolf there.
      */
     public boolean takeLanding() {
         if (falling && !lerping) {

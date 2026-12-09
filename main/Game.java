@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 
 import entities.Boar;
+import entities.Wolf;
 import tiles.CoinTile;
 import tiles.EmptyTile;
 import tiles.GoalTile;
@@ -249,10 +250,15 @@ public class Game implements GameContext {
                 break;
             }
             // The player was just hit: play the downward parabolic death-fall in SCREEN
-            // space. The world and camera stay FROZEN (no tile/boar/player updates); only the
-            // player's rendered Y is offset, so it visually drops out of the bottom. When it
-            // has cleared the panel, kick off the restart wipe (reload the current level).
+            // space. The world and camera stay FROZEN (no tile/player updates, no turns);
+            // only the player's rendered Y is offset, so it visually drops out of the bottom.
+            // Wolves alone keep animating (and finish any step in progress) so the bite
+            // that killed the player plays out. When the player has cleared the panel, kick
+            // off the restart wipe (reload the current level).
             case PLAYER_DYING: {
+                for (Wolf w : level().getWolves()) {
+                    w.update();
+                }
 
                 deathProgress += dt;
                 player.setDeathLerpT(deathProgress);
@@ -278,6 +284,13 @@ public class Game implements GameContext {
                     t.update(this);
                 });
 
+                for (Wolf w : level().getWolves()) {
+                    w.update();
+                    if (w.hitPlayer()) {
+                        enterPlayerDeathState();
+                        break;
+                    }
+                }
                 for (Boar b : level().getBoars()) {
                     b.update();
                     if (b.hitPlayer()) {
@@ -285,7 +298,8 @@ public class Game implements GameContext {
                         break;
                     }
                 }
-                // A boar crushed by a box is removed once its death fall leaves the screen.
+                // A wolf or boar crushed by a box is removed once its death fall leaves the screen.
+                level().getWolves().removeIf(Wolf::deathFinished);
                 level().getBoars().removeIf(Boar::deathFinished);
                 // A death this frame flipped us to PLAYER_DYING; skip the rest of the live
                 // simulation so the player only performs its fall arc (no move/gravity/input).
@@ -300,11 +314,11 @@ public class Game implements GameContext {
                 if (pendingDeferredChain != null && !player.isBusy()) {
                     commitDeferredChain();
                 }
-                // Turn-end collision: the player has landed, so a boar ending its turn on
+                // Turn-end collision: the player has landed, so a wolf or boar ending its turn on
                 // the same cell catches it. This must run BEFORE tryStartHop: with a key
-                // held the player re-hops (and the boars take their next turn) this same
-                // frame, so the boar loop above, which needs both idle, would never see it.
-                if (boarCaughtPlayer()) {
+                // held the player re-hops (and the wolves take their next turn) this same
+                // frame, so the wolf loop above, which needs both idle, would never see it.
+                if (enemyCaughtPlayer()) {
                     enterPlayerDeathState();
                     break;
                 }
@@ -330,12 +344,18 @@ public class Game implements GameContext {
             }
         }
     }
-    // True if the player is at rest and some boar stands, or is about to stand, in its cell.
-    private boolean boarCaughtPlayer() {
+    // True if the player is at rest and some wolf or boar stands, or is about to stand, in
+    // its cell.
+    private boolean enemyCaughtPlayer() {
         if (player.isBusy()) {
             return false;
         }
         int x = player.getGridX(), y = player.getGridY(), z = player.getGridZ();
+        for (Wolf w : level().getWolves()) {
+            if (w.endsTurnAt(x, y, z)) {
+                return true;
+            }
+        }
         for (Boar b : level().getBoars()) {
             if (b.endsTurnAt(x, y, z)) {
                 return true;
@@ -558,10 +578,13 @@ public class Game implements GameContext {
         int[] from = {player.getGridX(), player.getGridY(), player.getGridZ()};
         startPlayerMoveFromInput();
         // Turn-based enemies: any move the player actually starts (hop, push, climb,
-        // descent) gives every boar one turn, animated alongside the player's move.
+        // descent) gives every wolf and boar one turn, animated alongside the player's move.
         // Gravity falls are not turns: applyGravity starts those, not this.
         if (player.isBusy()) {
             int[] to = player.getDestination();
+            for (Wolf w : level().getWolves()) {
+                w.takeTurn(from, to);
+            }
             for (Boar b : level().getBoars()) {
                 b.takeTurn(from, to);
             }
@@ -723,9 +746,14 @@ public class Game implements GameContext {
         }
         // `boxes` is in ascending z, so lower boxes are handled first.
         for (BoxTile b : boxes) {
-            // A box that just finished falling crushes any boar standing in, or stepping
-            // into, its landing cell.
+            // A box that just finished falling crushes any wolf or boar standing in, or
+            // stepping into, its landing cell.
             if (b.takeLanding()) {
+                for (Wolf wolf : level.getWolves()) {
+                    if (wolf.endsTurnAt(b.getGridX(), b.getGridY(), b.getGridZ())) {
+                        wolf.crush();
+                    }
+                }
                 for (Boar boar : level.getBoars()) {
                     if (boar.endsTurnAt(b.getGridX(), b.getGridY(), b.getGridZ())) {
                         boar.crush();
@@ -749,8 +777,8 @@ public class Game implements GameContext {
         }
     }
 
-    // True if a falling box must stop on top of (x,y,z). Boars don't stop it: a box that
-    // lands on a boar crushes it (see applyBoxGravity).
+    // True if a falling box must stop on top of (x,y,z). Wolves and boars don't stop it: a
+    // box that lands on one crushes it (see applyBoxGravity).
     private boolean blocksBoxFall(int x, int y, int z, ArrayList<BoxTile> boxes) {
         if (!(tileAt(x, y, z) instanceof EmptyTile)) {
             return true;
@@ -857,18 +885,25 @@ public class Game implements GameContext {
     }
 
     @Override
-    public boolean isBoarAt(int x, int y, int z) {
-        for (Boar b : level().getBoars()) {
-            if (b.claims(x, y, z)) {
+    public boolean isWolfAt(int x, int y, int z) {
+        for (Wolf w : level().getWolves()) {
+            if (w.claims(x, y, z)) {
                 return true;
             }
         }
         return false;
     }
+    @Override
+    public Boar boarAt(int x, int y, int z) {
+        for (Boar b : level().getBoars()) 
+            if (b.claims(x, y, z))
+                return b;
+        return null;
+    }
 
     // True if a box in a deferred (-x/-y) push is sliding into (x,y,z). Its grid cell only
     // moves when the slide ends, so until then the landing cell still reads as open;
-    // boars check this so they never step into a cell a box is about to occupy.
+    // wolves and boars check this so they never step into a cell a box is about to occupy.
     public boolean isBoxHeadingTo(int x, int y, int z) {
         if (pendingDeferredChain == null) {
             return false;
@@ -966,15 +1001,21 @@ public class Game implements GameContext {
         }
 
         Tile[][][] board = new Tile[dims[0]][dims[1]][dims[2]];
+        ArrayList<Wolf> wolves = new ArrayList<>();
         ArrayList<Boar> boars = new ArrayList<>();
         int currentZ = 0;
         int currentY = 0;
         // Layout: index 0 = dims, 1 = start, 2 = blank separator, 3 = first data row.
+        // After the z-layers, each line `boar <z> x,y x,y ...` adds a patrolling boar.
         for (int i = 3; i < lines.size(); i++) {
             String line = lines.get(i);
             if (line.trim().isEmpty()) {
                 currentY = 0;
                 currentZ++;
+                continue;
+            }
+            if (line.trim().split("\\s+")[0].equals("boar")) {
+                boars.add(parseBoar(file, line, dims));
                 continue;
             }
             if (currentZ >= dims[2]) {
@@ -993,8 +1034,8 @@ public class Game implements GameContext {
                         + " value(s) in z-level " + currentZ + ", row " + currentY + ".");
             }
             for (int xx = 0; xx < dims[0]; xx++) {
-                if (tokens[xx].equals("boar")) {
-                    boars.add(new Boar(this, xx, currentY, currentZ));
+                if (tokens[xx].equals("wolf")) {
+                    wolves.add(new Wolf(this, xx, currentY, currentZ));
                     board[xx][currentY][currentZ] = EmptyTile.INSTANCE;
                 }
                 else
@@ -1003,6 +1044,45 @@ public class Game implements GameContext {
             currentY++;
         }
 
-        return new Level(board, start, boars);
+        return new Level(board, start, wolves, boars);
+    }
+
+    // Parses a level-file boar line, `boar <z> x,y x,y ...`: the layer the boar walks on,
+    // then its patrol route's corner points (it spawns on the first; see Boar).
+    private Boar parseBoar(Path file, String line, int[] dims) {
+        String[] tokens = line.trim().split("\\s+");
+        String where = "Level file " + file.toAbsolutePath() + " boar line \"" + line.trim() + "\"";
+        if (tokens.length < 3) {
+            throw new IllegalStateException(where + ": expected `boar <z> x,y x,y ...`");
+        }
+        int z;
+        ArrayList<int[]> path = new ArrayList<>();
+        try {
+            z = Integer.parseInt(tokens[1]);
+            for (int t = 2; t < tokens.length; t++) {
+                String[] xy = tokens[t].split(",");
+                if (xy.length != 2) {
+                    throw new IllegalStateException(where + ": point \"" + tokens[t]
+                            + "\" is not x,y");
+                }
+                path.add(new int[] {Integer.parseInt(xy[0]), Integer.parseInt(xy[1])});
+            }
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(where + ": coordinates must be integers");
+        }
+        if (z < 0 || z >= dims[2]) {
+            throw new IllegalStateException(where + ": z=" + z + " is outside the level");
+        }
+        for (int[] p : path) {
+            if (p[0] < 0 || p[0] >= dims[0] || p[1] < 0 || p[1] >= dims[1]) {
+                throw new IllegalStateException(where + ": point " + p[0] + "," + p[1]
+                        + " is outside the level");
+            }
+        }
+        try {
+            return new Boar(this, path, z);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(where + ": " + e.getMessage());
+        }
     }
 }
