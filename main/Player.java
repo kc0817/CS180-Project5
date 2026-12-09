@@ -192,7 +192,16 @@ public class Player implements Drawable {
             frameNum = 0;
     }
     public int getDeathYOff() {
-        return (int) Math.round(DEATH_K * Math.pow(deathLerpT - DEATH_A, 2) - DEATH_K * DEATH_A * DEATH_A);
+        return deathYOff(deathLerpT);
+    }
+
+    // The death fall in screen px, t seconds after death: a short hop up, then a parabolic
+    // drop, drifting right. Static so a dying Boar plays the exact same arc.
+    public static int deathXOff(double t) {
+        return (int) Math.round(DEATH_B * t);
+    }
+    public static int deathYOff(double t) {
+        return (int) Math.round(DEATH_K * Math.pow(t - DEATH_A, 2) - DEATH_K * DEATH_A * DEATH_A);
     }
     public void draw(Graphics g, GameContext ctx) {
         BufferedImage spritesheet = animationMap.get(state);
@@ -200,7 +209,7 @@ public class Player implements Drawable {
             throw new RuntimeException("PLAYER ANIMATION SPRITESHEET NULL");
         int[] playerScreenCoords = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
         playerScreenCoords[1] -= 5; // because the stag height is 41 and the grid height is 32
-        playerScreenCoords[0] += DEATH_B * deathLerpT;
+        playerScreenCoords[0] += deathXOff(deathLerpT);
         playerScreenCoords[1] += getDeathYOff();
         int s = GamePanel.spriteTileSize * GamePanel.drawScale;
         g.drawImage(spritesheet, 
@@ -355,6 +364,18 @@ public class Player implements Drawable {
     }
     public double getZ() {
         return renderZ;
+    }
+
+    // The cell the current move ends in (the current cell when idle). Unlike the grid
+    // getters this is right for a deferred -x/-y hop too, whose grid still holds the source.
+    public int[] getDestination() {
+        if (!moving) {
+            return new int[] {gridX, gridY, gridZ};
+        }
+        double[] last = path[path.length - 1];
+        return new int[] {
+            (int) Math.round(last[0]), (int) Math.round(last[1]), (int) Math.round(last[2])
+        };
     }
 
     // Integer grid (cell index) getters: the tile the player occupies / is

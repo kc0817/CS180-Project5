@@ -29,6 +29,8 @@ public class BoxTile extends Tile {
     protected int fromX, fromY, fromZ;
     protected int targetX, targetY, targetZ;
     protected double t;
+    // Set by fallTo and consumed by takeLanding once the fall's lerp has finished.
+    protected boolean falling;
 
     public BoxTile(String name, BufferedImage spritesheet,
                         int spritesheetX, int spritesheetY,
@@ -48,11 +50,25 @@ public class BoxTile extends Tile {
     }
 
     @Override
+    public boolean isPushable() {
+        // Required by the push chain: canEnter walks past pushable blocks to find the end
+        // of the line, and Game.beginPushChain gathers them. Without it a box in front is
+        // treated as the free end cell and gets overwritten by the box being pushed.
+        return true;
+    }
+
+    @Override
     public boolean canEnter(GameContext ctx, int dirX, int dirY) {
         // The destination for the player is my cell; the push shoves me (and any
         // blocks behind me) along (dirX,dirY). The move is legal only if that whole
         // line ends on a free, in-bounds cell. A wall, the board edge, or a
-        // non-pushable blocker anywhere along the line stops the push.
+        // non-pushable blocker anywhere along the line stops the push, and so does a
+        // boar standing in (or moving into) the cell the front block would land in.
+        // A box that is still falling can't be shoved (its cell is already the landing
+        // cell, but it is visibly mid-air), and neither can a line that contains one.
+        if (lerping) {
+            return false;
+        }
         int fx = gridX + dirX;
         int fy = gridY + dirY;
         while (true) {
@@ -60,13 +76,17 @@ public class BoxTile extends Tile {
                 return false;
             }
             if (ctx.isPushableAt(fx, fy, gridZ)) {
+                if (((BoxTile) ctx.tileAt(fx, fy, gridZ)).lerping) {
+                    return false;
+                }
                 fx += dirX;
                 fy += dirY;
             } else {
                 break;
             }
         }
-        return true;
+        // The end of the line must be free: no other solid tile, and no boar.
+        return !ctx.isSolidAt(fx, fy, gridZ) && !ctx.isBoarAt(fx, fy, gridZ);
     }
 
     @Override
@@ -93,6 +113,43 @@ public class BoxTile extends Tile {
      */
     public void slideTo(int nx, int ny, int nz) {
         beginSlide(nx, ny, nz, true);
+    }
+
+    /**
+     * Drops straight down to layer nz. Like {@link #pushTo} the logical cell moves at once
+     * (so nothing else can claim the landing cell) while the render lerps down at the same
+     * tiles-per-second speed as a slide. Game calls this from its box-gravity pass.
+     */
+    public void fallTo(int nz) {
+        beginSlide(gridX, gridY, nz, false);
+        falling = true;
+    }
+
+    /**
+     * True exactly once per fall: the first time it is called after the box has finished
+     * falling onto its landing cell. Game uses it to crush a boar there.
+     */
+    public boolean takeLanding() {
+        if (falling && !lerping) {
+            falling = false;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * True if this box is mid-push (a horizontal slide) and (x,y,z) is the cell it is
+     * leaving or entering. Until the slide ends the box still visibly fills both, so
+     * Game's box gravity treats them as occupied: a box stacked on top waits for the one
+     * beneath to slide fully out before it drops, and nothing falls into the cell it's
+     * sliding into.
+     */
+    public boolean slideCovers(int x, int y, int z) {
+        if (!lerping || fromZ != targetZ) {
+            return false;
+        }
+        return (fromX == x && fromY == y && fromZ == z)
+                || (targetX == x && targetY == y && targetZ == z);
     }
 
     private void beginSlide(int nx, int ny, int nz, boolean defer) {
@@ -143,7 +200,11 @@ public class BoxTile extends Tile {
         if (!lerping) {
             return;
         }
-        t += ctx.dt() / (1.0 / ctx.playerSpeed());
+        // Constant tiles-per-second speed: a one-cell slide takes 1/speed seconds, and a
+        // fall of n cells takes n/speed (matching the player's fall).
+        int distance = Math.max(1, Math.abs(targetX - fromX) + Math.abs(targetY - fromY)
+                + Math.abs(targetZ - fromZ));
+        t += ctx.dt() * ctx.playerSpeed() / distance;
         if (t >= 1.0) {
             t = 1.0;
             if (!deferred) {

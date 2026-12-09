@@ -12,6 +12,7 @@ import javax.swing.JPanel;
 import misc.Vector2;
 import misc.Drawable;
 import tiles.EmptyTile;
+import tiles.WaterTile;
 import entities.Boar;
 
 import java.awt.Color;
@@ -280,6 +281,7 @@ public class GamePanel extends JPanel {
             if (!(t instanceof EmptyTile))
                 drawables.add(t);
         });
+        addWater(drawables, c);
         drawables.add(player);
         for (Boar b : game.level().getBoars())
             drawables.add(b);
@@ -330,6 +332,51 @@ public class GamePanel extends JPanel {
         // during a restart wipe (along with the buttons) so the transition is just black.
         if (!game.restarting()) {
             drawStatusLabels(g2);
+        }
+    }
+
+    // Height of the decorative water ring: level with the map's floor layer.
+    private static final int WATER_Z = 0;
+    // Extra cells past the visible range so sprite overhang never leaves a gap at the edge.
+    private static final int WATER_PADDING = 2;
+
+    /**
+     * Adds a decorative {@link WaterTile} for every visible cell at {@link #WATER_Z} that
+     * lies OUTSIDE the level's x/y bounds. They go into the same depth-sorted list as the
+     * map, because at floor height a water cell in front of the map must draw over the
+     * floor's side faces (and one behind it must draw under them).
+     */
+    private void addWater(ArrayList<Drawable> drawables, Camera c) {
+        BufferedImage sheet = game.tileSpritesheet();
+        if (sheet == null) {
+            return;
+        }
+        // Grid extent covered by the game rectangle: unproject its four corners onto the
+        // water's z plane and take the bounding box.
+        int[][] corners = {
+            {left, top}, {left + screenWidth, top},
+            {left, top + screenHeight}, {left + screenWidth, top + screenHeight}
+        };
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+        for (int[] corner : corners) {
+            double[] grid = nonSpritePanelCoordsToGridCoords(c, corner[0], corner[1], WATER_Z);
+            minX = Math.min(minX, grid[0]);
+            maxX = Math.max(maxX, grid[0]);
+            minY = Math.min(minY, grid[1]);
+            maxY = Math.max(maxY, grid[1]);
+        }
+
+        Level level = game.getCurLevel();
+        int xDim = level.getXDim();
+        int yDim = level.getYDim();
+        for (int x = (int) Math.floor(minX) - WATER_PADDING; x <= (int) Math.ceil(maxX) + WATER_PADDING; x++) {
+            for (int y = (int) Math.floor(minY) - WATER_PADDING; y <= (int) Math.ceil(maxY) + WATER_PADDING; y++) {
+                boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
+                if (!insideMap) {
+                    drawables.add(new WaterTile(sheet, x, y, WATER_Z, xDim, yDim));
+                }
+            }
         }
     }
 

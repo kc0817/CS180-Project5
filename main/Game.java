@@ -125,11 +125,16 @@ public class Game implements GameContext {
                 return EmptyTile.INSTANCE; // shared flyweight; its grid cell is unused
             case "g":
                 return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z);
+            case "dg":
+                return new ImmovableTile("dark grass", tileSpritesheet, 7, 3, x, y, z);
             case "lg":
                 return new ImmovableTile("leafy grass", tileSpritesheet, 2, 3, x, y, z);
-            
+            case "l":
+                return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z);
             case "d":
                 return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z);
+            case "d2":
+                return new ImmovableTile("dirt2", tileSpritesheet, 3, 0, x, y, z);
             case "dl":
                 return new ImmovableTile("dirtL", tileSpritesheet, 0, 0, x, y, z);
             case "du":
@@ -280,6 +285,8 @@ public class Game implements GameContext {
                         break;
                     }
                 }
+                // A boar crushed by a box is removed once its death fall leaves the screen.
+                level().getBoars().removeIf(Boar::deathFinished);
                 // A death this frame flipped us to PLAYER_DYING; skip the rest of the live
                 // simulation so the player only performs its fall arc (no move/gravity/input).
                 if (state != State.PLAYING) {
@@ -293,6 +300,18 @@ public class Game implements GameContext {
                 if (pendingDeferredChain != null && !player.isBusy()) {
                     commitDeferredChain();
                 }
+                // Turn-end collision: the player has landed, so a boar ending its turn on
+                // the same cell catches it. This must run BEFORE tryStartHop: with a key
+                // held the player re-hops (and the boars take their next turn) this same
+                // frame, so the boar loop above, which needs both idle, would never see it.
+                if (boarCaughtPlayer()) {
+                    enterPlayerDeathState();
+                    break;
+                }
+                // Drop any box left without support (pushed off a ledge, or the box under
+                // it slid away). Before the player's gravity, so a player standing on a box
+                // that starts falling this frame falls with it.
+                applyBoxGravity();
                 // Fire the rest effect (coins, the goal) BEFORE starting the next hop: with
                 // a direction key held the player re-hops the same frame it lands, so
                 // running this after tryStartHop found the player busy and SKIPPED the tile
@@ -311,6 +330,20 @@ public class Game implements GameContext {
             }
         }
     }
+    // True if the player is at rest and some boar stands, or is about to stand, in its cell.
+    private boolean boarCaughtPlayer() {
+        if (player.isBusy()) {
+            return false;
+        }
+        int x = player.getGridX(), y = player.getGridY(), z = player.getGridZ();
+        for (Boar b : level().getBoars()) {
+            if (b.endsTurnAt(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void enterPlayerDeathState() {
         state = State.PLAYER_DYING;
         deathProgress = 0;
@@ -419,36 +452,75 @@ public class Game implements GameContext {
 
     // How many levels were loaded from the levels/ directory; drives the title screen's
     // per-level selection buttons.
-    // Centers the camera on the player, then locks each grid axis independently once the
-    // viewport would show past the map's edge along it. On an axis where the whole map fits
-    // inside the viewport the camera stays fixed on the map's center instead.
+    // How much open water (in tiles) the camera may show past the map's projected edge
+    // when following the player on a map too big for the screen. 1 tile = 32 px across,
+    // 16 px down (one floor diamond), before draw scaling.
+    private static final double CAMERA_EDGE_MARGIN_TILES = 1.0;
+
+    // Positions the camera, deciding each SCREEN direction (horizontal, vertical) on its own:
+    //  - if the map's projected footprint fits in the viewport along that direction, the map
+    //    is centered there and the camera never moves along it;
+    //  - otherwise the camera follows the player along it, clamped so at most
+    //    CAMERA_EDGE_MARGIN_TILES of water shows past the map's edge.
+    // Works in unscaled screen px relative to grid origin, under the projection
+    // screenX = 16(x - y), screenY = 8(x + y) - 9z (a sprite is centered on its grid cell).
     private void followPlayer() {
         Level level = getCurLevel();
-        double half = cameraHalfExtent();
-        camera.setX(clampCameraAxis(player.getX(), half, level.getXDim()));
-        camera.setY(clampCameraAxis(player.getY(), half, level.getYDim()));
-        camera.setZ(Math.max(0, player.getZ()));
-    }
+        int xDim = level.getXDim();
+        int yDim = level.getYDim();
 
-    // How many grid units the viewport reaches from its center along x (or y), measured to
-    // the FARTHEST screen corner so no corner ever shows past the edge. Under the
-    // projection screenX = 16(x-y), screenY = 8(x+y), a screen offset (sx, sy) is grid
-    // offset dx = sx/32 + sy/16, so the corners reach halfW/32 + halfH/16.
-    private double cameraHalfExtent() {
+        // Map footprint. Horizontally the floor diamond spans from cell (0, yDim-1)'s left
+        // corner to cell (xDim-1, 0)'s right corner. Vertically from the top corner of the
+        // highest occupied layer at cell (0,0) to the bottom of the floor's front side face
+        // (8 px to the diamond's bottom corner + 9 px of side face).
+        double mapLeft = -16.0 * yDim;
+        double mapRight = 16.0 * xDim;
+        double mapTop = -8 - 9.0 * highestOccupiedZ(level);
+        double mapBottom = 8.0 * (xDim + yDim - 2) + 8 + 9;
+
         double halfW = camera.getWidth() / 2 * GamePanel.spriteTileSize;
         double halfH = camera.getHeight() / 2 * GamePanel.spriteTileSize;
-        return halfW / 32 + halfH / 16;
+
+        double playerU = 16 * (player.getX() - player.getY());
+        double playerV = 8 * (player.getX() + player.getY()) - 9 * player.getZ();
+
+        double u = cameraAxis(playerU, mapLeft, mapRight, halfW, 32 * CAMERA_EDGE_MARGIN_TILES);
+        double v = cameraAxis(playerV, mapTop, mapBottom, halfH, 16 * CAMERA_EDGE_MARGIN_TILES);
+
+        // Back to grid coords: u = 16(cx - cy), v = 8(cx + cy) - 9cz. cz only shifts the
+        // view vertically, which v already accounts for, so keep it at the player's level
+        // (forEachTile culls layers around it) and solve for cx, cy.
+        double cz = Math.max(0, player.getZ());
+        double diff = u / 16;               // cx - cy
+        double sum = (v + 9 * cz) / 8;      // cx + cy
+        camera.setX((sum + diff) / 2);
+        camera.setY((sum - diff) / 2);
+        camera.setZ(cz);
     }
 
-    // Clamps one camera coordinate. Tile sprites are drawn centered on their grid
-    // coordinate, so a map of `dim` cells visually spans [-0.5, dim - 0.5].
-    private static double clampCameraAxis(double target, double half, int dim) {
-        double lo = -0.5 + half;
-        double hi = dim - 0.5 - half;
-        if (lo > hi) {
-            return (dim - 1) / 2.0; // whole map fits: center it
+    // One screen direction of followPlayer: center if [lo, hi] fits within the viewport's
+    // 2*half, else follow target clamped so the viewport stays within [lo - margin, hi + margin].
+    private static double cameraAxis(double target, double lo, double hi, double half, double margin) {
+        if (hi - lo <= 2 * half) {
+            return (lo + hi) / 2;
         }
-        return Math.max(lo, Math.min(target, hi));
+        double min = lo - margin + half;
+        double max = hi + margin - half;
+        return Math.max(min, Math.min(target, max));
+    }
+
+    // The highest z layer holding any non-empty tile (0 for an empty level).
+    private static int highestOccupiedZ(Level level) {
+        for (int z = level.getZDim() - 1; z > 0; z--) {
+            for (int x = 0; x < level.getXDim(); x++) {
+                for (int y = 0; y < level.getYDim(); y++) {
+                    if (!(level.tileAt(x, y, z) instanceof EmptyTile)) {
+                        return z;
+                    }
+                }
+            }
+        }
+        return 0;
     }
 
     public int numLevels() {
@@ -483,6 +555,21 @@ public class Game implements GameContext {
         if (player.isBusy()) {
             return;
         }
+        int[] from = {player.getGridX(), player.getGridY(), player.getGridZ()};
+        startPlayerMoveFromInput();
+        // Turn-based enemies: any move the player actually starts (hop, push, climb,
+        // descent) gives every boar one turn, animated alongside the player's move.
+        // Gravity falls are not turns: applyGravity starts those, not this.
+        if (player.isBusy()) {
+            int[] to = player.getDestination();
+            for (Boar b : level().getBoars()) {
+                b.takeTurn(from, to);
+            }
+        }
+    }
+
+    // Reads this frame's input and starts the player's move if the destination allows it.
+    private void startPlayerMoveFromInput() {
         int gx = 0, gy = 0, gz = 0;
         if (input.dx != 0)
             gx = Integer.signum(input.dx);
@@ -617,6 +704,72 @@ public class Game implements GameContext {
         }
     }
 
+    // Box gravity. Scans the whole board bottom-up and drops every resting box with nothing
+    // under it straight down until the cell below it is occupied (any tile, the player, or
+    // a box mid-slide) or it reaches the bottom layer. Bottom-up order lets a
+    // stack fall together: the lower box moves first, so the one above sees it gone in the
+    // same pass and follows at the same speed.
+    private void applyBoxGravity() {
+        Level level = getCurLevel();
+        ArrayList<BoxTile> boxes = new ArrayList<>();
+        for (int z = 0; z < level.getZDim(); z++) {
+            for (int x = 0; x < level.getXDim(); x++) {
+                for (int y = 0; y < level.getYDim(); y++) {
+                    if (level.tileAt(x, y, z) instanceof BoxTile b) {
+                        boxes.add(b);
+                    }
+                }
+            }
+        }
+        // `boxes` is in ascending z, so lower boxes are handled first.
+        for (BoxTile b : boxes) {
+            // A box that just finished falling crushes any boar standing in, or stepping
+            // into, its landing cell.
+            if (b.takeLanding()) {
+                for (Boar boar : level.getBoars()) {
+                    if (boar.endsTurnAt(b.getGridX(), b.getGridY(), b.getGridZ())) {
+                        boar.crush();
+                    }
+                }
+            }
+            if (b.isLerping()) {
+                continue;
+            }
+            int x = b.getGridX(), y = b.getGridY(), z = b.getGridZ();
+            int land = z;
+            while (land > 0 && !blocksBoxFall(x, y, land - 1, boxes)) {
+                land--;
+            }
+            if (land == z) {
+                continue;
+            }
+            setCell(x, y, z, EmptyTile.INSTANCE);
+            b.fallTo(land);
+            setCell(x, y, land, b);
+        }
+    }
+
+    // True if a falling box must stop on top of (x,y,z). Boars don't stop it: a box that
+    // lands on a boar crushes it (see applyBoxGravity).
+    private boolean blocksBoxFall(int x, int y, int z, ArrayList<BoxTile> boxes) {
+        if (!(tileAt(x, y, z) instanceof EmptyTile)) {
+            return true;
+        }
+        for (BoxTile b : boxes) {
+            if (b.slideCovers(x, y, z)) {
+                return true;
+            }
+        }
+        // The player: any cell its (continuous) body overlaps, plus where its current move
+        // ends, so a box never drops onto it or into the cell it is stepping into.
+        if (Math.abs(player.getX() - x) < 1 && Math.abs(player.getY() - y) < 1
+                && Math.abs(player.getZ() - z) < 1) {
+            return true;
+        }
+        int[] dest = player.getDestination();
+        return dest[0] == x && dest[1] == y && dest[2] == z;
+    }
+
     // Gravity. When the player is idle and nothing solid is directly beneath it, drop it
     // straight down the column to rest on top of the next solid block below. Throws if no
     // solid cell exists anywhere beneath (the level has no floor to catch it — yet).
@@ -670,6 +823,10 @@ public class Game implements GameContext {
         return coinSpritesheet;
     }
 
+    public BufferedImage tileSpritesheet() {
+        return tileSpritesheet;
+    }
+
     // --- GameContext world queries (bounds-safe) ---
     @Override
     public boolean inBounds(int x, int y, int z) {
@@ -697,6 +854,31 @@ public class Game implements GameContext {
     @Override
     public boolean isPushableAt(int x, int y, int z) {
         return inBounds(x, y, z) && tileAt(x, y, z).isPushable();
+    }
+
+    @Override
+    public boolean isBoarAt(int x, int y, int z) {
+        for (Boar b : level().getBoars()) {
+            if (b.claims(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // True if a box in a deferred (-x/-y) push is sliding into (x,y,z). Its grid cell only
+    // moves when the slide ends, so until then the landing cell still reads as open;
+    // boars check this so they never step into a cell a box is about to occupy.
+    public boolean isBoxHeadingTo(int x, int y, int z) {
+        if (pendingDeferredChain == null) {
+            return false;
+        }
+        for (BoxTile box : pendingDeferredChain) {
+            if (box.getTargetX() == x && box.getTargetY() == y && box.getTargetZ() == z) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

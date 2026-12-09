@@ -39,6 +39,7 @@ public interface GameContext {
     boolean isSolidAt(int x, int y, int z);      // OOB -> true
     boolean isWallAt(int x, int y, int z);       // OOB -> true
     boolean isPushableAt(int x, int y, int z);   // OOB -> false
+    boolean isBoarAt(int x, int y, int z);       // a boar stands in or is moving into it
 
     // --- World mutations a tile may request ---
     void setCell(int x, int y, int z, Tile tile);

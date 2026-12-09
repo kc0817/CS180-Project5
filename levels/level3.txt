@@ -1,0 +1,57 @@
+10 10 5
+9 9 1
+
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+d    d    d    d    d    d    d    d    d    d
+
+goal e    boar e    e    e    e    e    e    e
+s    s    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    s    s    e
+e    e    e    e    e    e    e    e    e    e
+
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
