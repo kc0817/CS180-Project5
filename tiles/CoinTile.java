@@ -74,24 +74,6 @@ public class CoinTile extends Tile {
     }
 
     @Override
-    public boolean customZOrder() {
-        return collecting;
-    }
-    @Override
-    public double zOrder(Game game) {
-        // While rising, key depth off the same lerped height the sprite is drawn at
-        // (renderZ) rather than the static cell, so the coin sorts in front of / behind
-        // other drawables according to where it actually appears mid-rise. Otherwise it
-        // uses the ordinary grid-cell ordering.
-        if (!collecting) {
-            return super.zOrder(game);
-        }
-        int xDim = game.getCurLevel().getXDim();
-        int area = xDim * game.getCurLevel().getYDim();
-        return renderZ() * area + gridY * xDim + gridX;
-    }
-
-    @Override
     public void draw(Graphics g, GameContext ctx) {
         // While collecting, the rising/fading effect is NOT drawn here. The world loop
         // paints strictly by grid z, so the coin (still living at its original cell) would

@@ -276,21 +276,16 @@ public class GamePanel extends JPanel {
 
         Player player = game.getPlayer();
         ArrayList<Drawable> drawables = new ArrayList<>();
-        ArrayList<Drawable> customs = new ArrayList<>();
-
         game.forEachTile(t -> {
-            if (t instanceof EmptyTile)
-                return;
-            if (t.customZOrder())
-                customs.add(t);
-            else
+            if (!(t instanceof EmptyTile))
                 drawables.add(t);
         });
-        for (Drawable d : customs)
-            sortInRenderList(drawables, d);
-        sortInRenderList(drawables, player);
+        drawables.add(player);
         for (Boar b : game.level().getBoars())
-            sortInRenderList(drawables, b);
+            drawables.add(b);
+        // Back to front: plane x+y, then z bottom-up (see Drawable.depthKey). The sort is
+        // stable, so equal keys keep their insertion order.
+        drawables.sort(Comparator.comparingDouble(d -> d.zOrder(game)));
 
         for (Drawable d : drawables) {
             d.draw(g, game);
@@ -468,20 +463,5 @@ public class GamePanel extends JPanel {
 
     private static double clamp01(double v) {
         return v < 0 ? 0 : (v > 1 ? 1 : v);
-    }
-
-    /**
-     * Inserts {@code d} into {@code drawables}, which is kept sorted by ascending
-     * {@link #drawKey}, so the list stays back-to-front after every insertion. A stable
-     * (first-slot-that-does-not-exceed) placement preserves painter order among equal
-     * depths.
-     */
-    private void sortInRenderList(ArrayList<Drawable> drawables, Drawable d) {
-        double key = d.zOrder(game);
-        int i = drawables.size();
-        while (i > 0 && drawables.get(i - 1).zOrder(game) > key) {
-            i--;
-        }
-        drawables.add(i, d);
     }
 }

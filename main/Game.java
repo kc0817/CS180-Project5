@@ -98,6 +98,7 @@ public class Game implements GameContext {
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
+        followPlayer();
 
         coinsCollected = 0;
     }
@@ -239,9 +240,7 @@ public class Game implements GameContext {
                 if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
                     state = State.PLAYING;
                 }
-                camera.setX(player.getX());
-                camera.setY(player.getY());
-                camera.setZ(player.getZ());
+                followPlayer();
                 break;
             }
             // The player was just hit: play the downward parabolic death-fall in SCREEN
@@ -307,9 +306,7 @@ public class Game implements GameContext {
                 // next hop, gated by the destination tile's own canEnter/enter behaviour.
                 tryStartHop();
 
-                camera.setX(player.getX());
-                camera.setY(player.getY());
-                camera.setZ(player.getZ());
+                followPlayer();
                 break;
             }
         }
@@ -422,6 +419,38 @@ public class Game implements GameContext {
 
     // How many levels were loaded from the levels/ directory; drives the title screen's
     // per-level selection buttons.
+    // Centers the camera on the player, then locks each grid axis independently once the
+    // viewport would show past the map's edge along it. On an axis where the whole map fits
+    // inside the viewport the camera stays fixed on the map's center instead.
+    private void followPlayer() {
+        Level level = getCurLevel();
+        double half = cameraHalfExtent();
+        camera.setX(clampCameraAxis(player.getX(), half, level.getXDim()));
+        camera.setY(clampCameraAxis(player.getY(), half, level.getYDim()));
+        camera.setZ(Math.max(0, player.getZ()));
+    }
+
+    // How many grid units the viewport reaches from its center along x (or y), measured to
+    // the FARTHEST screen corner so no corner ever shows past the edge. Under the
+    // projection screenX = 16(x-y), screenY = 8(x+y), a screen offset (sx, sy) is grid
+    // offset dx = sx/32 + sy/16, so the corners reach halfW/32 + halfH/16.
+    private double cameraHalfExtent() {
+        double halfW = camera.getWidth() / 2 * GamePanel.spriteTileSize;
+        double halfH = camera.getHeight() / 2 * GamePanel.spriteTileSize;
+        return halfW / 32 + halfH / 16;
+    }
+
+    // Clamps one camera coordinate. Tile sprites are drawn centered on their grid
+    // coordinate, so a map of `dim` cells visually spans [-0.5, dim - 0.5].
+    private static double clampCameraAxis(double target, double half, int dim) {
+        double lo = -0.5 + half;
+        double hi = dim - 0.5 - half;
+        if (lo > hi) {
+            return (dim - 1) / 2.0; // whole map fits: center it
+        }
+        return Math.max(lo, Math.min(target, hi));
+    }
+
     public int numLevels() {
         return levels.size();
     }
@@ -438,9 +467,7 @@ public class Game implements GameContext {
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
-        camera.setX(player.getX());
-        camera.setY(player.getY());
-        camera.setZ(player.getZ());
+        followPlayer();
         coinsCollected = 0;
         restNotified = false;
         pendingDeferredChain = null;

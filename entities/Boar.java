@@ -327,14 +327,8 @@ public class Boar implements Drawable {
     }
 
     @Override
-    public boolean customZOrder() {
-        return true;
-    }
-
-    @Override
     public double zOrder(Game game) {
-        int area = game.getCurLevel().getXDim() * game.getCurLevel().getYDim();
-        return renderZ * area + renderY * game.getCurLevel().getXDim() + renderX;
+        return Drawable.depthKey(game, renderX, renderY, renderZ, true);
     }
 
     public String toString() {

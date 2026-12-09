@@ -141,13 +141,11 @@ public abstract class Tile implements Drawable {
         return gridZ;
     }
     @Override
-    public boolean customZOrder() {
-        return false;
-    }
-    @Override
     public double zOrder(Game game) {
-        int area = game.getCurLevel().getXDim() * game.getCurLevel().getYDim();
-        return renderZ() * area + renderY() * game.getCurLevel().getXDim() + renderX();
+        // A tile whose render position has left its grid cell (a sliding box, a rising
+        // coin) is mid-move and sorts like the player/boar; see Drawable.depthKey.
+        boolean moving = renderX() != gridX || renderY() != gridY || renderZ() != gridZ;
+        return Drawable.depthKey(game, renderX(), renderY(), renderZ(), moving);
     }
 
     /**
