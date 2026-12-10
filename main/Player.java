@@ -11,11 +11,21 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 
 public class Player implements Drawable {
     private static final double DEATH_A = .3;
     private static final double DEATH_K = 2000;
     private static final double DEATH_B = 200;
+    // While dying, the sprite also spins about its center: DEATH_SPIN_ANGLE radians over
+    // the first DEATH_SPIN_TIME seconds, then holds. Positive is clockwise on screen
+    // (screen y points down, so a positive Java2D angle turns +x toward +y).
+    private static final double DEATH_SPIN_TIME = 1.0;
+    private static final double DEATH_SPIN_ANGLE = Math.PI;
+    // One frame of a stag strip, in sheet px (frames sit side by side along the strip).
+    private static final int FRAME_W = 32;
+    private static final int FRAME_H = 41;
 
     public enum State {
         IDLE_W,
@@ -212,11 +222,33 @@ public class Player implements Drawable {
         playerScreenCoords[0] += deathXOff(deathLerpT);
         playerScreenCoords[1] += getDeathYOff();
         int s = GamePanel.spriteTileSize * GamePanel.drawScale;
-        g.drawImage(spritesheet, 
-            playerScreenCoords[0], playerScreenCoords[1], 
-            playerScreenCoords[0] + s, playerScreenCoords[1] + s,
-            frameNum * 32, 0, (frameNum+1) * 32, 41, game.getPanel());
-        
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            // The death spin (0 while alive), about the center of the drawn sprite box.
+            double spin = Math.min(1.0, deathLerpT / DEATH_SPIN_TIME) * DEATH_SPIN_ANGLE;
+            if (spin == 0) {
+                g2.drawImage(spritesheet,
+                    playerScreenCoords[0], playerScreenCoords[1],
+                    playerScreenCoords[0] + s, playerScreenCoords[1] + s,
+                    frameNum * FRAME_W, 0, (frameNum + 1) * FRAME_W, FRAME_H, game.getPanel());
+            } else {
+                // A rotated drawImage with a source rectangle samples pixels just outside
+                // it, so the neighbouring frames of the strip bleed in. Rotate a copy of
+                // the current frame on its own instead, which has nothing around it.
+                BufferedImage frame = new BufferedImage(FRAME_W, FRAME_H, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D fg = frame.createGraphics();
+                fg.drawImage(spritesheet, 0, 0, FRAME_W, FRAME_H,
+                    frameNum * FRAME_W, 0, (frameNum + 1) * FRAME_W, FRAME_H, null);
+                fg.dispose();
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g2.rotate(spin, playerScreenCoords[0] + s / 2.0, playerScreenCoords[1] + s / 2.0);
+                g2.drawImage(frame, playerScreenCoords[0], playerScreenCoords[1], s, s,
+                    game.getPanel());
+            }
+        } finally {
+            g2.dispose();
+        }
     }
 
     // True while the player is mid-move (its render position is between tiles, or

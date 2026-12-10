@@ -63,6 +63,11 @@ public interface GameContext {
     /** Keep the player from starting a move (from input) for at least {@code seconds}. */
     void holdPlayer(double seconds);
 
+    /** True if the message at (x,y,z) in the current level has been shown before. */
+    boolean messageSeen(int x, int y, int z);
+    /** Records that the message at (x,y,z) in the current level has been shown. */
+    void markMessageSeen(int x, int y, int z);
+
     /** Bump the collected-coin counter (scoring stays owned by Game). */
     void incrementCoins();
 

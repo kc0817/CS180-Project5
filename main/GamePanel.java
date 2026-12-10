@@ -23,7 +23,6 @@ import java.awt.Rectangle;
 import java.awt.AlphaComposite;
 import java.awt.Composite;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.RenderingHints;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -423,7 +422,7 @@ public class GamePanel extends JPanel {
             return;
         }
 
-        String coinsStr = String.valueOf(game.getCoinsCollected());
+        String coinsStr = String.valueOf(game.getLevelCoins());
         String levelStr = "Level " + (game.curLevel() + 1);
         final int rowH = STATUS_LABEL_HEIGHT; // apple width + font size
         final int numSpriteGap = 10; // gap between the apple count and the apple sprite
@@ -522,21 +521,20 @@ public class GamePanel extends JPanel {
         }
     }
 
-    // Centres the restart banner in white, scaled to the panel and faded by alpha.
+    // Centres the restart banner in white, in the pixel UI font, scaled to the panel and
+    // faded by alpha. The size is about an eighth of the panel height, rounded to a
+    // multiple of 16 so the pixel font scales by a whole factor and stays crisp.
     private void drawRestartText(Graphics2D g, String text, double alpha, int W, int H) {
         if (alpha <= 0) {
             return;
         }
         g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) alpha));
-        g.setColor(Color.white);
-        int fontSize = Math.max(24, H / 8);
-        g.setFont(g.getFont().deriveFont(Font.BOLD, (float) fontSize));
+        int fontSize = Math.max(16, (int) Math.round(H / 8 / 16.0) * 16);
+        Font base = uiFont != null ? uiFont : g.getFont();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        FontMetrics fm = g.getFontMetrics();
-        int tx = (W - fm.stringWidth(text)) / 2;
-        int ty = (H - fm.getHeight()) / 2 + fm.getAscent();
-        g.drawString(text, tx, ty);
+        SpriteButton.drawLabel(g, text, base.deriveFont(Font.BOLD, (float) fontSize),
+                Color.white, W / 2, H / 2);
     }
 
     private static double clamp01(double v) {

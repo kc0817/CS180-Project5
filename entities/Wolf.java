@@ -26,8 +26,8 @@ import tiles.GoalTile;
  * a move, Game calls {@link #takeTurn} and the wolf steps one cell, animating at the
  * player's speed so both finish together. It chases the player along a shortest path
  * (breadth-first search over the cells a wolf can stand on) whenever the player is on its
- * layer and reachable, however far away. When it can't reach the player, it stays put
- * until it can.
+ * layer and reachable, however far away. When it can't reach the player, it wanders,
+ * stepping in a random open direction each turn, until it can.
  */
 public class Wolf implements Drawable {
     // The four steps a wolf can take on a turn: +x, -x, +y, -y.
@@ -237,8 +237,10 @@ public class Wolf implements Drawable {
      * The wolf's turn, taken the moment the player starts a move from {@code playerFrom}
      * to {@code playerTo} (each {x, y, z}). The wolf heads for {@code playerTo}, where the
      * player will be when this turn's moves finish: it takes one step along a shortest
-     * path there. If the player is unreachable (on another layer, or walled off), or
-     * every step closer is blocked, it stays put this turn. If the player is walking onto this wolf's cell, the
+     * path there. If the player is unreachable (on another layer, or walled off), it steps
+     * in a random open direction instead (staying put only if boxed in); if the player is
+     * reachable but every step closer is blocked by another wolf or a boar right now, it
+     * waits this turn. If the player is walking onto this wolf's cell, the
      * wolf stays and bites, facing the cell the player came from. Exception: on a ramp
      * move (the player changes height) a wolf already standing on the landing cell steps
      * off it instead of waiting there.
@@ -284,6 +286,9 @@ public class Wolf implements Drawable {
             d = randomStep();
         } else {
             d = chaseStep(playerTo);
+            if (d == null) {
+                d = randomStep(); // the player can't be reached: wander
+            }
         }
         if (d == null || (d[0] == 0 && d[1] == 0)) {
             return;
@@ -315,8 +320,8 @@ public class Wolf implements Drawable {
     }
 
     // One step toward `target` ({x, y, z}) along a shortest path. Returns null if the target
-    // can't be reached from here, or {0, 0} if it can but every step that gets closer is
-    // blocked by another wolf right now (either way the wolf waits this turn). Ties between
+    // can't be reached from here (takeTurn then wanders), or {0, 0} if it can but every step
+    // that gets closer is blocked by another wolf or a boar right now (wait this turn). Ties between
     // equally short routes are broken randomly so several wolves don't all follow one line.
     private int[] chaseStep(int[] target) {
         if (target[2] != gridZ) {

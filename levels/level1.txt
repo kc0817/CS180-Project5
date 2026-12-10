@@ -1,8 +1,6 @@
 7 6 4
 3 0 1
 
-msg 2,0,1 "Those flowers look yummy.\nToo bad I can't jump."
-msg 0,3,2 "How can I cross that gap?\nMaybe if I push that crate..."
 du    d     d     d     d     d    d
 d     d     d     d     d     d    d
 d     d     d     d     du    d    d

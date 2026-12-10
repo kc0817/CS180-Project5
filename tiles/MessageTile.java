@@ -1,6 +1,7 @@
 package tiles;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -71,6 +72,9 @@ public class MessageTile extends Tile {
     // Seconds the player is held on this cell the first time they arrive, so they
     // notice the bubble instead of running straight past it.
     public static final double FIRST_VISIT_HOLD = 0.5;
+    // Opacity of a bubble the player has already seen once (in an earlier appearance,
+    // including before a restart).
+    public static final float SEEN_ALPHA = 0.5f;
     // Seconds for the bubble to grow or shrink to a new width.
     public static final double LERP_TIME = 0.25;
     // Space, in sprite px, between the text and each side of the stretched center.
@@ -113,6 +117,10 @@ public class MessageTile extends Tile {
     // Whether the player has arrived here yet. Reset with the level, since a restart
     // re-reads the level file and builds new tiles.
     private boolean visited;
+    // Whether this appearance of the bubble is a repeat, so its preview is drawn at
+    // SEEN_ALPHA. Decided on arrival, so the first appearance stays fully opaque until the
+    // player leaves.
+    private boolean seen;
     // The message's text, one entry per quoted string on its level-file `msg` line. A
     // "\n" in an entry starts a new line.
     private final ArrayList<String> text;
@@ -163,6 +171,8 @@ public class MessageTile extends Tile {
             visited = true;
             ctx.holdPlayer(FIRST_VISIT_HOLD);
         }
+        seen = ctx.messageSeen(gridX, gridY, gridZ);
+        ctx.markMessageSeen(gridX, gridY, gridZ);
         state = State.PREVIEW;
         chooseDirection(ctx);
     }
@@ -370,11 +380,35 @@ public class MessageTile extends Tile {
     public void draw(Graphics g, GameContext ctx) {
     }
 
-    /** Draws the speech bubble, if showing. Called after the world has been drawn. */
+    /**
+     * Draws the speech bubble, if showing. A preview the player has seen before (the
+     * collapsed bubble with its "E" prompt) is drawn at SEEN_ALPHA; once opened with E it
+     * is fully opaque again, and fades back only once it has shrunk to the preview.
+     * Called after the world has been drawn.
+     */
     public void drawBubble(Graphics g, GameContext ctx) {
         if (state == State.HIDDEN) {
             return;
         }
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            if (seen && showsPreview()) {
+                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, SEEN_ALPHA));
+            }
+            drawBubbleBody(g2, ctx);
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    // True while the bubble is the collapsed preview with its "E" prompt: in PREVIEW and
+    // finished shrinking back from an opened message.
+    private boolean showsPreview() {
+        return state == State.PREVIEW && toWidth == 0 && lerpT >= 1;
+    }
+
+    // Draws the bubble and its text with whatever composite `g` already has.
+    private void drawBubbleBody(Graphics g, GameContext ctx) {
         int s = GamePanel.drawScale;
         int piece = 32 * s;
         int top = bubbleTop(ctx, bubble);

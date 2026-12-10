@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -66,19 +67,20 @@ public class Game implements GameContext {
     private record DisplacedCoin(CoinTile coin, BoxTile box) {}
     private final ArrayList<DisplacedCoin> displacedCoins = new ArrayList<>();
 
-    // Total COLLECTABLE coins the player has come to rest on. A coin tile replaces its
-    // grid cell only after its collect animation finishes, so CoinTile.onArrive guards
-    // against double-counting; the counter itself lives here (scoring is Game's job).
-    private int coinsCollected;
-
     // Every level holds this many apples; the title screen shows one apple per slot.
     public static final int APPLES_PER_LEVEL = 3;
-    // Apples collected in the CURRENT attempt at the current level: reset whenever the
-    // level is (re)started, so dying and replaying doesn't double-count.
+    // Apples collected in the CURRENT attempt at the current level: reset to 0 whenever a
+    // level is (re)started, so dying and replaying doesn't double-count. The HUD shows it.
+    // A coin tile replaces its grid cell only after its collect animation finishes, so
+    // CoinTile.onArrive guards against double-counting; the counter itself lives here
+    // (scoring is Game's job).
     private int levelCoins;
     // Per level (parallel to `levels`): the most apples the player has held when reaching
     // that level's goal. Drives the apple row under each title-screen level button.
     private int[] bestCoins;
+    // Messages already shown this session, as "level:x,y,z". Kept here rather than on the
+    // MessageTile because a restart re-reads the level and builds new tiles.
+    private final HashSet<String> seenMessages = new HashSet<>();
 
     private GamePanel panel;
     private Input input;
@@ -129,8 +131,6 @@ public class Game implements GameContext {
         player = new Player(this, start[0], start[1], start[2]);
         camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
         followPlayer();
-
-        coinsCollected = 0;
     }
 
     // Sprites are loaded BEFORE levels are parsed because parseLevel now instantiates
@@ -181,6 +181,8 @@ public class Game implements GameContext {
                 return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z);
             case "s":
                 return new ImmovableTile("stone", tileSpritesheet, 8, 5, x, y, z);
+            case "s2":
+                return new ImmovableTile("stone2", tileSpritesheet, 10, 5, x, y, z);
             case "box":
                 return new BoxTile("box", tileSpritesheet, 11, 3, x, y, z);
             case "er": {
@@ -255,8 +257,9 @@ public class Game implements GameContext {
     public double dt() {
         return dt;
     }
-    public int getCoinsCollected() {
-        return coinsCollected;
+    // Apples collected so far in this attempt at the current level.
+    public int getLevelCoins() {
+        return levelCoins;
     }
 
     // Advances the simulation by exactly one frame's worth of time. Pure step: it
@@ -622,7 +625,6 @@ public class Game implements GameContext {
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
         followPlayer();
-        coinsCollected = 0;
         levelCoins = 0;
         restNotified = false;
         holdTime = 0;
@@ -1061,6 +1063,18 @@ public class Game implements GameContext {
         player.startClimb(entryX, entryY, offX, offY, offZ);
     }
 
+    @Override
+    public boolean messageSeen(int x, int y, int z) {
+        return seenMessages.contains(messageKey(x, y, z));
+    }
+    @Override
+    public void markMessageSeen(int x, int y, int z) {
+        seenMessages.add(messageKey(x, y, z));
+    }
+    private String messageKey(int x, int y, int z) {
+        return curLevelI + ":" + x + "," + y + "," + z;
+    }
+
     // Counted down at the top of each playing frame, starting the frame after it is set,
     // so the hold lasts at least `seconds`. A longer hold already running is kept.
     @Override
@@ -1070,7 +1084,6 @@ public class Game implements GameContext {
 
     @Override
     public void incrementCoins() {
-        coinsCollected++;
         levelCoins++;
     }
 
