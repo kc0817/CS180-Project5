@@ -25,21 +25,11 @@ import tiles.GoalTile;
  * A turn-based enemy. The wolf never moves on its own clock: every time the player starts
  * a move, Game calls {@link #takeTurn} and the wolf steps one cell, animating at the
  * player's speed so both finish together. It chases the player along a shortest path
- * (breadth-first search over the cells a wolf can stand on) when the player is on its
- * layer, within {@link #chaseRadius} cells of the wolf's spawn point, and reachable. When
- * it can't chase, it walks back to its spawn point along a shortest path, and once there
- * wanders at random without straying more than {@link #idleRadius} cells from the spawn
- * in x or y, until it can chase again.
+ * (breadth-first search over the cells a wolf can stand on) whenever the player is on its
+ * layer and reachable, however far away. When it can't reach the player, it stays put
+ * until it can.
  */
 public class Wolf implements Drawable {
-    // Once home, a wolf that can't chase wanders within this many cells of its spawn point
-    // in x and in y (a square, 3x3 cells for a radius of 1).
-    public static final int idleRadius = 1;
-    // Radius, in cells, of the circle centered on the wolf's spawn point (sourceX, sourceY)
-    // that it guards: it chases the player only while the player is inside this circle
-    // (straight-line distance from the spawn, on the spawn's layer).
-    public static final int chaseRadius = 8;
-
     // The four steps a wolf can take on a turn: +x, -x, +y, -y.
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
@@ -117,12 +107,6 @@ public class Wolf implements Drawable {
     // it finishes a square and that has changed: it has spotted the player, or lost them.
     private boolean sawPlayer;
 
-    // the spawn coordinate (so the wolf doesn't stray from this area)
-    private int sourceX, sourceY, sourceZ;
-    // True once the wolf is back home after a chase (and at the start): it then wanders
-    // near its spawn instead of walking back to it. Cleared whenever it chases.
-    private boolean home = true;
-
     // Continuous world position used for rendering/z-ordering. x/y sit at the center
     // of a tile (grid + 0.5) when snapped; z is the integer height. getX/getY/getZ
     // return these. For now they simply track the grid position (no movement).
@@ -160,9 +144,9 @@ public class Wolf implements Drawable {
         numAnimationFramesMap.put(State.DEATH_S, 12);
         
         
-        sourceX = this.gridX = gridX;
-        sourceY = this.gridY = gridY;
-        sourceZ = this.gridZ = gridZ;
+        this.gridX = gridX;
+        this.gridY = gridY;
+        this.gridZ = gridZ;
         // Snap the render position to the center of the starting cell.
         this.renderX = gridX;
         this.renderY = gridY;
@@ -253,10 +237,8 @@ public class Wolf implements Drawable {
      * The wolf's turn, taken the moment the player starts a move from {@code playerFrom}
      * to {@code playerTo} (each {x, y, z}). The wolf heads for {@code playerTo}, where the
      * player will be when this turn's moves finish: it takes one step along a shortest
-     * path there. If the player is unreachable or outside the chase circle around the
-     * wolf's spawn point, it takes a step back toward its spawn point instead, or, once
-     * it is home, a random step that keeps it near the spawn (see homeStep); if it has
-     * no useful step at all, it stays put this turn. If the player is walking onto this wolf's cell, the
+     * path there. If the player is unreachable (on another layer, or walled off), or
+     * every step closer is blocked, it stays put this turn. If the player is walking onto this wolf's cell, the
      * wolf stays and bites, facing the cell the player came from. Exception: on a ramp
      * move (the player changes height) a wolf already standing on the landing cell steps
      * off it instead of waiting there.
@@ -302,11 +284,6 @@ public class Wolf implements Drawable {
             d = randomStep();
         } else {
             d = chaseStep(playerTo);
-            if (d != null) {
-                home = false;
-            } else {
-                d = homeStep();
-            }
         }
         if (d == null || (d[0] == 0 && d[1] == 0)) {
             return;
@@ -338,16 +315,12 @@ public class Wolf implements Drawable {
     }
 
     // One step toward `target` ({x, y, z}) along a shortest path. Returns null if the target
-    // is outside the chase circle or can't be reached from here (wander instead), or {0, 0} if it
-    // can but every step that gets closer is blocked by another wolf right now (wait this
-    // turn). Ties between equally short routes are broken randomly so several wolves don't
-    // all follow one line.
+    // can't be reached from here, or {0, 0} if it can but every step that gets closer is
+    // blocked by another wolf right now (either way the wolf waits this turn). Ties between
+    // equally short routes are broken randomly so several wolves don't all follow one line.
     private int[] chaseStep(int[] target) {
         if (target[2] != gridZ) {
             return null; // wolves can't change height, so another layer is unreachable
-        }
-        if (!inChaseCircle(target[0], target[1], target[2])) {
-            return null;
         }
         int[][] dist = distancesTo(target[0], target[1]);
         int here = dist[gridX][gridY];
@@ -413,23 +386,11 @@ public class Wolf implements Drawable {
         if (chase != null) {
             for (int[] d : steps) {
                 if (Arrays.equals(d, chase)) {
-                    home = false;
                     return d;
                 }
             }
         }
         return steps.get((int) (Math.random() * steps.size()));
-    }
-
-    // True if (x, y, z) lies inside the chase circle: on the spawn layer and within
-    // chaseRadius cells (straight-line distance) of the spawn point (sourceX, sourceY).
-    private boolean inChaseCircle(int x, int y, int z) {
-        if (z != sourceZ) {
-            return false;
-        }
-        int dx = x - sourceX;
-        int dy = y - sourceY;
-        return dx * dx + dy * dy <= chaseRadius * chaseRadius;
     }
 
     // Breadth-first search outward from (tx, ty) on the wolf's layer, across every cell a
@@ -465,53 +426,6 @@ public class Wolf implements Drawable {
             }
         }
         return dist;
-    }
-
-    // The step a wolf takes when it can't chase. Until it is home it heads for its spawn
-    // point along a shortest path ({0, 0}, waiting, if another wolf or a boar is in the
-    // way; a random step if the spawn can't be reached from here at all). Home means
-    // standing on the spawn, or anywhere within idleRadius of it if the spawn cell itself
-    // can't be stood on (a box was pushed onto it, say). Once home it takes a random step
-    // that stays within idleRadius of the spawn in x and y (null if there is none).
-    private int[] homeStep() {
-        if (!nearSpawn(gridX, gridY)) {
-            home = false; // knocked out of the home square (e.g. stepping off a ramp landing)
-        } else if (gridX == sourceX && gridY == sourceY || !isWalkable(sourceX, sourceY)) {
-            home = true;
-        }
-        if (home) {
-            ArrayList<int[]> legal = new ArrayList<>();
-            for (int[] d : DIRS) {
-                int nx = gridX + d[0];
-                int ny = gridY + d[1];
-                if (nearSpawn(nx, ny) && canMove(nx, ny)) {
-                    legal.add(d);
-                }
-            }
-            return legal.isEmpty() ? null : legal.get((int) (Math.random() * legal.size()));
-        }
-        int[][] dist = distancesTo(sourceX, sourceY);
-        int here = dist[gridX][gridY];
-        if (here < 0) {
-            return randomStep();
-        }
-        ArrayList<int[]> closer = new ArrayList<>();
-        for (int[] d : DIRS) {
-            int nx = gridX + d[0];
-            int ny = gridY + d[1];
-            if (canMove(nx, ny) && dist[nx][ny] >= 0 && dist[nx][ny] < here) {
-                closer.add(d);
-            }
-        }
-        if (closer.isEmpty()) {
-            return new int[] {0, 0};
-        }
-        return closer.get((int) (Math.random() * closer.size()));
-    }
-
-    // True if (x, y) is within idleRadius of the spawn point in both x and y.
-    private boolean nearSpawn(int x, int y) {
-        return Math.abs(x - sourceX) <= idleRadius && Math.abs(y - sourceY) <= idleRadius;
     }
 
     // One step in a random direction the wolf can move to, or null if it is boxed in.

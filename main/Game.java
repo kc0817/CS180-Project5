@@ -97,6 +97,11 @@ public class Game implements GameContext {
     // the cell the player is currently resting on, re-armed whenever the player moves.
     // Makes onArrive a one-shot-per-arrival instead of a per-frame rest poll.
     private boolean restNotified;
+    // Input buffer: a direction key tapped while the player is still moving is queued for
+    // this many seconds, so it starts the next move if the player frees up in time, even
+    // if the key was already released.
+    public static final double MOVE_BUFFER_TIME = 0.1;
+
     // Seconds left during which input can't start a player move (see holdPlayer).
     private double holdTime;
 
@@ -637,6 +642,9 @@ public class Game implements GameContext {
         }
         int[] from = {player.getGridX(), player.getGridY(), player.getGridZ()};
         startPlayerMoveFromInput();
+        if (player.isBusy()) {
+            input.clearPress(); // the buffered press (if any) has been used up
+        }
         // Turn-based enemies: any move the player actually starts (hop, push, climb,
         // descent) gives every wolf and boar one turn, animated alongside the player's move.
         // Gravity falls are not turns: applyGravity starts those, not this.
@@ -660,12 +668,19 @@ public class Game implements GameContext {
     }
 
     // Reads this frame's input and starts the player's move if the destination allows it.
+    // A held direction key wins; with none held, a direction tapped within the last
+    // MOVE_BUFFER_TIME seconds (and not yet used) is taken instead.
     private void startPlayerMoveFromInput() {
         int gx = 0, gy = 0, gz = 0;
+        int[] buffered = input.bufferedPress(MOVE_BUFFER_TIME);
         if (input.dx != 0)
             gx = Integer.signum(input.dx);
         else if (input.dy != 0)
             gy = Integer.signum(input.dy);
+        else if (buffered != null) {
+            gx = buffered[0];
+            gy = buffered[1];
+        }
         else if (input.dz != 0)
             gz = Integer.signum(input.dz);
         else

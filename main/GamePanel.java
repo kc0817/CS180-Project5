@@ -463,7 +463,7 @@ public class GamePanel extends JPanel {
             // clipped; scale that height by the same factor as the width.
             int appleH = Math.round(rowH * 14 / 12f);
             // The apple is nudged up this many px so it sits level with the text.
-            int appleY = groupTop - 5 * GamePanel.drawScale;
+            int appleY = groupTop - 2 * GamePanel.drawScale;
             int boundsTop = Math.min(groupTop, appleY);
             int boundsBottom = Math.max(groupTop + rowH, appleY + appleH);
             statusLabelBounds = new Rectangle(coinsX, boundsTop, rightAnchor - coinsX,

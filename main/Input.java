@@ -17,6 +17,40 @@ public class Input implements KeyListener {
     // pressed direction always wins (last-press-wins).
     private boolean up, down, left, right;
 
+    // The last fresh direction press (one step, {pressX, pressY}) and when it happened, kept
+    // until Game starts a move. A tap released before the player could move still counts
+    // if the player frees up within Game.MOVE_BUFFER_TIME of it (see bufferedPress).
+    // Updated on the Swing thread and read on the game loop's, hence synchronized.
+    private int pressX, pressY;
+    private long pressNanos;
+    private boolean pressPending;
+
+    // Records a direction press. Only a fresh press counts: a held key's auto-repeat
+    // presses are ignored, or releasing a held key mid-move would buffer one extra step.
+    private synchronized void recordPress(boolean alreadyHeld, int x, int y) {
+        if (alreadyHeld) {
+            return;
+        }
+        pressX = x;
+        pressY = y;
+        pressNanos = System.nanoTime();
+        pressPending = true;
+    }
+
+    // The last direction press ({x, y}) if Game hasn't used it yet and it is at most
+    // maxAgeSeconds old, else null.
+    public synchronized int[] bufferedPress(double maxAgeSeconds) {
+        if (!pressPending || System.nanoTime() - pressNanos > maxAgeSeconds * 1e9) {
+            return null;
+        }
+        return new int[] {pressX, pressY};
+    }
+
+    // Marks the buffered press as used (Game calls this whenever a move starts).
+    public synchronized void clearPress() {
+        pressPending = false;
+    }
+
     // Recomputes dx/dy from the held keys. Because a keypress clears the
     // opposite axis, at most one of dx/dy is ever nonzero.
     private void recomputeAxes() {
@@ -28,24 +62,28 @@ public class Input implements KeyListener {
     public void keyPressed(KeyEvent e) {
         switch (e.getKeyCode()) {
             case KeyEvent.VK_W:
+                recordPress(up, 0, -1);
                 up = true;
                 down = false;
                 left = false; // vertical input wins: drop the horizontal axis
                 right = false;
                 break;
             case KeyEvent.VK_S:
+                recordPress(down, 0, 1);
                 down = true;
                 up = false;
                 left = false;
                 right = false;
                 break;
             case KeyEvent.VK_A:
+                recordPress(left, -1, 0);
                 left = true;
                 right = false;
                 up = false; // horizontal input wins: drop the vertical axis
                 down = false;
                 break;
             case KeyEvent.VK_D:
+                recordPress(right, 1, 0);
                 right = true;
                 left = false;
                 up = false;

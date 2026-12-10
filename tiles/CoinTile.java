@@ -23,6 +23,7 @@ import main.GamePanel;
 public class CoinTile extends Tile {
     public static final double RISE_LERP_TIME = 0.5;
     public static final int RISE_HEIGHT = 4;
+    public static final int drawYOffset = -10;
 
     private boolean collecting;
     private double t;
@@ -90,26 +91,35 @@ public class CoinTile extends Tile {
         if (!collecting) {
             int frameN = numFrames == 0 ? 0 : ctx.frame() % numFrames;
             drawShadow(g, ctx, frameN, 1.0f);
-            super.draw(g, ctx); // idle, frame-cycling coin strip
+            drawCoin(g, ctx, frameN, 1.0f); // idle, frame-cycling coin strip
         } else {
             // Rising, fading coin-collect sprite once across the effect's life. t runs
             // monotonically 0->1, so derive the frame from it (the old bug used a value that
             // wrapped on every global frame tick and froze the animation).
             double tc = Math.min(1.0, Math.max(0.0, t));
-            int s = GamePanel.spriteTileSize;
-            int ds = GamePanel.drawScale;
             int frameN = Math.min((int) (tc * numFrames), numFrames - 1);
             drawShadow(g, ctx, frameN, (float) (1.0 - tc));
-            int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
-                    ctx.camera(), renderX(), renderY(), renderZ());
-            Graphics2D eg = (Graphics2D) g.create();
-            eg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) (1.0 - tc)));
-            eg.drawImage(getSpritesheet(),
-                    panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
-                    frameN * s, 0, (frameN + 1) * s, s,
-                    ctx.panel());
-            eg.dispose();
+            drawCoin(g, ctx, frameN, (float) (1.0 - tc));
         }
+    }
+
+    // Draws coin frame `frameN` at the render position, raised by drawYOffset (unscaled
+    // sprite pixels; negative is up). Both the idle coin and the collect effect go through
+    // here so the offset applies to both. The shadow is not offset: it stays on the ground.
+    private void drawCoin(Graphics g, GameContext ctx, int frameN, float alpha) {
+        int s = GamePanel.spriteTileSize;
+        int ds = GamePanel.drawScale;
+        int sx = (spritesheetX + frameN) * s;
+        int sy = spritesheetY * s;
+        int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
+                ctx.camera(), renderX(), renderY(), renderZ());
+        panel[1] += drawYOffset * ds;
+        Graphics2D cg = (Graphics2D) g.create();
+        cg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        cg.drawImage(getSpritesheet(),
+                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                sx, sy, sx + s, sy + s, ctx.panel());
+        cg.dispose();
     }
 
     /**
