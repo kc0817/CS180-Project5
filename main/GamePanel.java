@@ -43,7 +43,7 @@ public class GamePanel extends JPanel {
     public final int uiBuffer = 10;
 
     // buffer between the actual window screen and the game screen in which i draw in
-    public final int screenBuffer = 50;
+    public final int screenBuffer = 0;
 
     private Supervisor supervisor;
     private Game game;
@@ -60,13 +60,17 @@ public class GamePanel extends JPanel {
     // Positioned every paint relative to the Restart button; may be null until set.
     private JButton pauseButton;
     // The bold pixel font (assets/boldpixels.ttf) in its BASE (unsized) form, used for the
-    // right-aligned HUD status labels and the Home button. Derived each paint to the HUD row
-    // height so the bitmap font scales by an integer factor and stays pixel-perfect.
+    // right-aligned HUD status labels, derived to STATUS_LABEL_HEIGHT (a multiple of 16) so
+    // the bitmap font scales by an integer factor and stays pixel-perfect.
     private Font uiFont;
-    // The shared HUD row height in px: the nearest multiple of 16 to 8 * drawScale. The Home
-    // button height, the coin sprite square, and the label font size all equal this so the
-    // three read as one aligned, crisp row. Recomputed every paint (drawScale changes).
-    private int hudRowHeight = 16;
+    // The HUD row height in px: the height of the 3x Home/Restart plank. Fixed: the HUD
+    // stays the same size whatever the window size or drawScale.
+    private static final int HUD_ROW_HEIGHT = SpriteButton.HUD_PLANK.height * SpriteButton.SCALE;
+    // The status labels' font size and apple width, in px. Smaller than the HUD row, so the
+    // labels are centered vertically on the row to line up with the buttons.
+    private static final int STATUS_LABEL_HEIGHT = 48;
+    // How far the HUD apple is nudged up (px) so it sits level with the status text.
+    private static final int HUD_APPLE_NUDGE = 12;
     // Where the HUD status labels (coins + level) were last drawn, so message bubbles can
     // avoid covering them. Null until the first time they are drawn.
     private Rectangle statusLabelBounds;
@@ -245,15 +249,10 @@ public class GamePanel extends JPanel {
         left = (int)Math.round(screenBuffer + (availW - 2 * dx) / 2.);
         top = (int)Math.round(screenBuffer + (availH - 2 * dy) / 2.);
 
-        // Shared HUD row height: the nearest multiple of 16 to 8 * drawScale (the factor of
-        // 16 keeps the pixel font and the 32px coin sprite scaling by an integer / half
-        // step, so nothing blurs). Used for the Home button and the status labels below.
-        hudRowHeight = Math.max(16, (int) Math.round(8 * drawScale / 16.) * 16);
-
         // Re-pin the overlaid Home button just inside the drawn game area's top-left
         // corner. Done here (not via a layout/listener) because left/top are recomputed
         // every paint. Swing paints child components on top of this panel's output. Its
-        // height is forced to the HUD row and its font derived from that row so the whole
+        // height is forced to the HUD row (its font is fixed, set by Supervisor) so the whole
         // HUD shares one pixel-perfect size.
         // The HUD buttons and status labels are hidden for the whole restart wipe so the
         // transition reads as a clean black screen. The buttons are child components, so
@@ -262,11 +261,8 @@ public class GamePanel extends JPanel {
         boolean hudHidden = game.restarting();
         if (homeButton != null) {
             homeButton.setVisible(!hudHidden);
-            if (uiFont != null) {
-                homeButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
-            }
             Dimension pref = homeButton.getPreferredSize();
-            homeButton.setBounds(left + uiBuffer, top + uiBuffer, pref.width, hudRowHeight);
+            homeButton.setBounds(left + uiBuffer, top + uiBuffer, pref.width, HUD_ROW_HEIGHT);
 
             // The Restart button sits to the right of Home with a uiBuffer gap between the
             // two, sharing the same top and HUD-row height so they form one aligned group.
@@ -274,12 +270,9 @@ public class GamePanel extends JPanel {
             int restartW = 0;
             if (restartButton != null) {
                 restartButton.setVisible(!hudHidden);
-                if (uiFont != null) {
-                    restartButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
-                }
                 Dimension rPref = restartButton.getPreferredSize();
                 restartW = rPref.width;
-                restartButton.setBounds(restartX, top + uiBuffer, rPref.width, hudRowHeight);
+                restartButton.setBounds(restartX, top + uiBuffer, rPref.width, HUD_ROW_HEIGHT);
             }
 
             // The Pause button sits to the right of Restart with a uiBuffer gap between
@@ -289,11 +282,11 @@ public class GamePanel extends JPanel {
             if (pauseButton != null) {
                 pauseButton.setVisible(!hudHidden);
                 if (uiFont != null) {
-                    pauseButton.setFont(uiFont.deriveFont(Font.BOLD, (float) hudRowHeight));
+                    pauseButton.setFont(uiFont.deriveFont(Font.BOLD, (float) HUD_ROW_HEIGHT));
                 }
                 Dimension pPref = pauseButton.getPreferredSize();
                 int pauseX = restartX + restartW + uiBuffer;
-                pauseButton.setBounds(pauseX, top + uiBuffer, pPref.width, hudRowHeight);
+                pauseButton.setBounds(pauseX, top + uiBuffer, pPref.width, HUD_ROW_HEIGHT);
             }
         }
 
@@ -414,11 +407,12 @@ public class GamePanel extends JPanel {
     }
 
     /**
-     * Draws the two right-aligned HUD labels at the top-right of the drawn game area:
-     * a coin label on the left (the number of coins collected followed by the coin sprite)
-     * and the level label on the right ("Level n", 1-indexed). Aligned like the Home button
-     * — its top sits at (top + uiBuffer) and its right edge at
-     * (left + screenWidth - uiBuffer), so the level text is the right-most element.
+     * Draws the two right-aligned HUD labels at the top-right of the drawn game area, each
+     * on its own Home/Restart plank: the apple label on the left (the number of apples
+     * collected followed by the apple sprite) and the level label on the right ("Level n",
+     * 1-indexed). The planks line up with the HUD buttons: tops at (top + uiBuffer), the
+     * level plank's right edge at (left + screenWidth - uiBuffer), and uiBuffer between the
+     * two planks, the same gap as between the buttons.
      */
     private void drawStatusLabels(Graphics2D g) {
         if (uiFont == null || game == null) {
@@ -431,58 +425,51 @@ public class GamePanel extends JPanel {
 
         String coinsStr = String.valueOf(game.getCoinsCollected());
         String levelStr = "Level " + (game.curLevel() + 1);
-        final int rowH = hudRowHeight; // square sprite size + font size, shared with the Home button
-        final int labelGap = uiBuffer; // gap between the coin label and the level label
-        final int numSpriteGap = 4; // gap between the coin count and the coin sprite
+        final int rowH = STATUS_LABEL_HEIGHT; // apple width + font size
+        final int numSpriteGap = 10; // gap between the apple count and the apple sprite
+        final int plankW = SpriteButton.HUD_PLANK.width * SpriteButton.SCALE;
+        final int plankH = HUD_ROW_HEIGHT;
 
-        Font prevFont = g.getFont();
-        Color prevColor = g.getColor();
-        // Size the font to the HUD row height (a multiple of 16) for pixel-perfect glyphs.
-        g.setFont(uiFont.deriveFont(Font.BOLD, (float) rowH));
-        g.setColor(Color.black);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                 RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-        try {
-            FontMetrics fm = g.getFontMetrics();
-            int levelW = fm.stringWidth(levelStr);
-            int coinsW = fm.stringWidth(coinsStr);
 
-            int rightAnchor = left + screenWidth - uiBuffer;
-            int groupTop = top + uiBuffer;
+        int plankY = top + uiBuffer;
+        int levelPlankX = left + screenWidth - uiBuffer - plankW;
+        int applePlankX = levelPlankX - uiBuffer - plankW;
+        int midY = plankY + plankH / 2;
+        statusLabelBounds = new Rectangle(applePlankX, plankY,
+                levelPlankX + plankW - applePlankX, plankH);
 
-            // The level label is the right-most element; everything else stacks to its left.
-            int levelX = rightAnchor - levelW;
-            int spriteX = levelX - labelGap - rowH;
-            int coinsX = spriteX - numSpriteGap - coinsW;
+        // Status font: STATUS_LABEL_HEIGHT (a multiple of 16) for pixel-perfect glyphs, or
+        // smaller if the label wouldn't fit on its plank (e.g. "Level 10").
+        Font statusFont = SpriteButton.fitFont(uiFont.deriveFont(Font.BOLD),
+                SpriteButton.HUD_PLANK, rowH, coinsStr, levelStr);
 
-            // Vertically centre the text baselines on the sprite's mid-line so the whole
-            // group reads as a single aligned row.
-            // The apple is drawn 14 source px tall (vs 12 wide) so its bottom isn't
-            // clipped; scale that height by the same factor as the width.
-            int appleH = Math.round(rowH * 14 / 12f);
-            // The apple is nudged up this many px so it sits level with the text.
-            int appleY = groupTop - 2 * GamePanel.drawScale;
-            int boundsTop = Math.min(groupTop, appleY);
-            int boundsBottom = Math.max(groupTop + rowH, appleY + appleH);
-            statusLabelBounds = new Rectangle(coinsX, boundsTop, rightAnchor - coinsX,
-                    boundsBottom - boundsTop);
+        // Level plank: the label centered on it.
+        SpriteButton.drawPlank(g, SpriteButton.HUD_PLANK, levelPlankX, plankY);
+        SpriteButton.drawLabel(g, levelStr, statusFont, SpriteButton.LABEL_COLOR,
+                levelPlankX + plankW / 2, midY);
 
-            int midY = groupTop + rowH / 2;
-            int baseline = midY - fm.getHeight() / 2 + fm.getAscent();
-
-            g.drawString(coinsStr, coinsX, baseline);
-            // Source is the 12x14 apple region of the first frame (rows 10-23, so the
-            // apple's bottom rows are included); width fills the row, height keeps aspect.
-            g.drawImage(coinSprite,
-                    spriteX, appleY, spriteX + rowH, appleY + appleH,
-                    10, 10, 22, 24, this);
-            g.drawString(levelStr, levelX, baseline);
-        } finally {
-            g.setFont(prevFont);
-            g.setColor(prevColor);
-        }
+        // Apple plank: the count and the apple, centered on it together as one group.
+        SpriteButton.drawPlank(g, SpriteButton.HUD_PLANK, applePlankX, plankY);
+        int coinsW = (int) Math.round(SpriteButton.labelBounds(g, coinsStr, statusFont).getWidth());
+        int groupW = coinsW + numSpriteGap + rowH;
+        int coinsCenterX = applePlankX + (plankW - groupW) / 2 + coinsW / 2;
+        int spriteX = applePlankX + (plankW - groupW) / 2 + coinsW + numSpriteGap;
+        SpriteButton.drawLabel(g, coinsStr, statusFont, SpriteButton.LABEL_COLOR,
+                coinsCenterX, midY);
+        // The apple is drawn 14 source px tall (vs 12 wide) so its bottom isn't clipped;
+        // that height is scaled by the same factor as the width. Its top sits
+        // HUD_APPLE_NUDGE above the text row's top so the apple reads level with the text.
+        int appleH = Math.round(rowH * 14 / 12f);
+        int appleY = midY - rowH / 2 - HUD_APPLE_NUDGE;
+        // Source is the 12x14 apple region of the first frame (rows 10-23, so the
+        // apple's bottom rows are included); width fills the row, height keeps aspect.
+        g.drawImage(coinSprite,
+                spriteX, appleY, spriteX + rowH, appleY + appleH,
+                10, 10, 22, 24, this);
     }
 
     private void drawRestartOverlay(Graphics2D g) {

@@ -23,7 +23,7 @@ import main.GamePanel;
 public class CoinTile extends Tile {
     public static final double RISE_LERP_TIME = 0.5;
     public static final int RISE_HEIGHT = 4;
-    public static final int drawYOffset = -10;
+    public static final int drawYOffset = -5;
 
     private boolean collecting;
     private double t;

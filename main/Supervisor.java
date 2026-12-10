@@ -15,10 +15,8 @@ import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Font;
 import java.awt.FontFormatException;
-import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -136,7 +134,7 @@ public class Supervisor {
 
         JFrame frame = new JFrame("Game");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1200, 1000);
+        frame.setSize(1900, 1100);
         frame.add(rootPane);
         frame.setResizable(true);
         frame.setVisible(true);
@@ -152,9 +150,11 @@ public class Supervisor {
         }
     }
 
-    // Title-screen level button sizing. Each button is tall enough to hold its "Level n"
-    // label on top and a row of apples (one per apple in the level) underneath.
-    private static final int LEVEL_BUTTON_W = 220, LEVEL_BUTTON_H = 140;
+    // Title-screen level buttons are the level plank from buttons.png at 3x (192x144):
+    // "Level n" above the plank's seam, and a row of apples (one per apple in the level)
+    // below it. LEVEL_LABEL_CENTER_Y puts the label midway between the plank's top border
+    // and the seam (sheet rows 2 and 22 of the plank, at 3x).
+    private static final int LEVEL_LABEL_CENTER_Y = 36;
     // The apple sprite region is 12x14 px, drawn at 3x.
     private static final int APPLE_W = 36, APPLE_H = 42;
     private static final int APPLE_GAP = 8;       // horizontal gap between apples
@@ -188,7 +188,6 @@ public class Supervisor {
             final int levelIndex = i;
             JButton levelButton = new LevelButton(levelIndex);
             levelButton.setFont(uiFont.deriveFont(28f));
-            levelButton.setFocusable(false);
             levelButton.addActionListener(e -> {
                 game.startLevel(levelIndex);
                 cards.show(rootPane, CARD_GAME);
@@ -208,17 +207,17 @@ public class Supervisor {
     // opaque from the left; the uncollected rest, i.e. from the rightmost apple inward,
     // are drawn at 50% opacity. Reads the best count live on every paint, so the row is
     // current whenever the title page is shown.
-    private class LevelButton extends JButton {
+    private class LevelButton extends SpriteButton {
         private final int levelIndex;
 
         LevelButton(int levelIndex) {
-            super("Level " + (levelIndex + 1));
+            super("Level " + (levelIndex + 1), SpriteButton.LEVEL_PLANK);
             this.levelIndex = levelIndex;
-            Dimension size = new Dimension(LEVEL_BUTTON_W, LEVEL_BUTTON_H);
-            setPreferredSize(size);
-            setMinimumSize(size);
-            setVerticalAlignment(SwingConstants.TOP);
-            setMargin(new Insets(18, 10, 10, 10));
+        }
+
+        @Override
+        protected int labelCenterY() {
+            return LEVEL_LABEL_CENTER_Y;
         }
 
         @Override
@@ -258,9 +257,12 @@ public class Supervisor {
     private JPanel buildGameCard() {
         JPanel wrapper = new JPanel(new BorderLayout());
 
-        JButton homeButton = new JButton("Home");
-        homeButton.setFont(uiFont.deriveFont(20f));
-        homeButton.setFocusable(false);
+        // Home and Restart share one font, the largest that fits "Restart" (the longer
+        // label) inside the fixed HUD plank, so the two labels match.
+        Font hudButtonFont = SpriteButton.fitFont(uiFont.deriveFont(Font.BOLD),
+                SpriteButton.HUD_PLANK, "Home", "Restart");
+        JButton homeButton = new SpriteButton("Home", SpriteButton.HUD_PLANK);
+        homeButton.setFont(hudButtonFont);
         homeButton.addActionListener(e -> {
             setMode(Mode.TITLE);
             cards.show(rootPane, CARD_TITLE);
@@ -269,9 +271,8 @@ public class Supervisor {
         // The Restart button reuses the goal-reached restart pipeline: passing success=false
         // reloads the CURRENT level (no advance). Game's restart path also re-reads the level
         // file, so the board comes back fresh (coins restored, blocks un-pushed).
-        JButton restartButton = new JButton("Restart");
-        restartButton.setFont(uiFont.deriveFont(20f));
-        restartButton.setFocusable(false);
+        JButton restartButton = new SpriteButton("Restart", SpriteButton.HUD_PLANK);
+        restartButton.setFont(hudButtonFont);
         restartButton.addActionListener(e -> {
             // Ignore presses while a wipe is already in flight to avoid re-triggering.
             if (!game.restarting() && mode == Mode.GAME_ACTIVE) {
