@@ -1,0 +1,40 @@
+8 8 4
+7 7 1
+
+msg 6,7,1 "YO WHAT THE #### IS THAT" "It looks like it wants to eat me... \nI better avoid it"
+msg 2,0,3 "hehe.\nNot today, sucka"
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+
+d2   d2   d2   d2   g    g    g    g 
+d2   d2   d2   d2   g    g    g    g 
+d2   d2   d2   d2   g    g    g    g 
+d2   d2   d2   d2   g    g    g    g 
+g    g    g    g    e    e    e    e
+g    g    g    g    e    e    e    sr
+g    g    g    g    e    e    e    e
+g    g    g    g    er   e    e    e
+
+d    d    d    er   e    wolf e    e
+d    d    d    d    e    e    e    e
+d    d    d    d    e    e    e    e
+d    d    d    d    c    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    box  box  e    e    e    e    e
+e    c    e    e    e    e    e    e
+
+c    e    e    e    e    e    e    e
+e    goal e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e

@@ -1,6 +1,7 @@
 10 10 5
 0 0 1
 
+msg 0,3,2 "I wonder if I can always keep the wolf trapped..."
 s    s    s    s    s    s    d2   d2   d2   d2
 s    s    s    s    s    s    d2   d2   d2   d2
 s    s    s    s    s    s    d2   d2   d2   d2
@@ -14,7 +15,7 @@ d2   d2   d2   d2   d2   d2   d2   d2   d    d
 
 e    wr   e    e    g    e    g    d2   d2   d2
 e    box  e    e    box  e    g    d2   d2   d2
-nr   e    e    e    e    l    g    d2   d2   d2
+nr   e    e    e    e    e    g    d2   d2   d2
 g    g    g    g    g    d    g    d2   d2   d2
 g    g    g    g    g    d    g    d2   d2   d2
 g    g    g    g    g    d    g    d2   d2   d2
@@ -29,8 +30,8 @@ e    e    e    e    e    e    e    d2   d2   d2
 e    e    e    e    e    e    e    d2   d2   d2
 e    e    e    e    e    e    e    d2   d2   d2
 box  box  box  box  box  s    e    d2   d2   d2
-e    e    e    wolf e    s    e    e    e    e
-e    e    e    wr   e    s    e    e    e    e
+e    e    e    e    e    s    e    e    e    e
+e    wolf e    wr   e    s    e    e    e    e
 e    e    e    e    e    s    e    e    e    e
 c    e    e    e    e    s    e    e    e    e
 

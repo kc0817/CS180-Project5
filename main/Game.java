@@ -60,6 +60,12 @@ public class Game implements GameContext {
     // lands (see beginPushChain / commitDeferredChain). Null when none is in flight.
     private ArrayList<BoxTile> pendingDeferredChain;
 
+    // Coins a pushed or falling box has landed on. The box takes over the coin's grid cell,
+    // so the coin is kept here instead: it is collected (as if the player had rested on it)
+    // once the box finishes sliding or falling in, and dropped when its animation ends.
+    private record DisplacedCoin(CoinTile coin, BoxTile box) {}
+    private final ArrayList<DisplacedCoin> displacedCoins = new ArrayList<>();
+
     // Total COLLECTABLE coins the player has come to rest on. A coin tile replaces its
     // grid cell only after its collect animation finishes, so CoinTile.onArrive guards
     // against double-counting; the counter itself lives here (scoring is Game's job).
@@ -82,6 +88,8 @@ public class Game implements GameContext {
     // the cell the player is currently resting on, re-armed whenever the player moves.
     // Makes onArrive a one-shot-per-arrival instead of a per-frame rest poll.
     private boolean restNotified;
+    // Seconds left during which input can't start a player move (see holdPlayer).
+    private double holdTime;
 
     private double dt;
     private int frame; // global animation frame for all animatable tiles
@@ -289,6 +297,7 @@ public class Game implements GameContext {
             // The normal, unpaused simulation step.
             case PLAYING:
             default: {
+                holdTime = Math.max(0, holdTime - dt);
                 timeSinceFrameUpdate += dt;
                 if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
                     timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
@@ -297,6 +306,7 @@ public class Game implements GameContext {
                 forEachTile(t -> {
                     t.update(this);
                 });
+                updateDisplacedCoins();
 
                 for (Wolf w : level().getWolves()) {
                     w.update();
@@ -466,6 +476,8 @@ public class Game implements GameContext {
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
         restNotified = false;
+        holdTime = 0;
+        displacedCoins.clear();
     }
 
     // Called the instant the screen is fully black after the player beats the last level.
@@ -583,7 +595,9 @@ public class Game implements GameContext {
         followPlayer();
         coinsCollected = 0;
         restNotified = false;
+        holdTime = 0;
         pendingDeferredChain = null;
+        displacedCoins.clear();
         state = State.PLAYING;
     }
 
@@ -593,7 +607,7 @@ public class Game implements GameContext {
     // back down a ramp whose top the player is standing on) spans two cells, so it lives
     // here; everything else about entering a cell is that tile's own canEnter/enter.
     private void tryStartHop() {
-        if (player.isBusy()) {
+        if (player.isBusy() || holdTime > 0) {
             return;
         }
         int[] from = {player.getGridX(), player.getGridY(), player.getGridZ()};
@@ -607,7 +621,11 @@ public class Game implements GameContext {
             tileAt(from[0], from[1], from[2]).onExit(this);
             restNotified = false;
             int[] to = player.getDestination();
-            for (Wolf w : level().getWolves()) {
+            // A wolf dodging a box pushed onto its cell moves first, so no other wolf
+            // takes the cell it was going to escape into.
+            ArrayList<Wolf> wolves = new ArrayList<>(level().getWolves());
+            wolves.sort(Comparator.comparing(w -> !w.boxIncoming()));
+            for (Wolf w : wolves) {
                 w.takeTurn(from, to);
             }
             for (Boar b : level().getBoars()) {
@@ -756,8 +774,38 @@ public class Game implements GameContext {
             } else {
                 p.commit();
             }
+            // The front block may slide onto a coin: keep the coin so it can still be
+            // collected, since the block is about to overwrite its cell.
+            if (tileAt(p.getGridX(), p.getGridY(), p.getGridZ()) instanceof CoinTile coin) {
+                displacedCoins.add(new DisplacedCoin(coin, p));
+            }
             setCell(p.getGridX(), p.getGridY(), p.getGridZ(), p);
         }
+    }
+
+    // Collects each coin a box has landed on once the box's slide or fall has finished,
+    // then advances its collect animation (the grid no longer holds the coin, so the
+    // per-tile update pass never reaches it) and drops it when the animation ends.
+    private void updateDisplacedCoins() {
+        for (DisplacedCoin d : displacedCoins) {
+            if (d.coin().isCollecting()) {
+                d.coin().update(this);
+            } else if (!d.box().isLerping()) {
+                d.coin().onArrive(this);
+            }
+        }
+        displacedCoins.removeIf(d -> d.coin().isFinished());
+    }
+
+    /** Coins boxes have landed on that are currently playing their collect animation. */
+    public List<CoinTile> collectingDisplacedCoins() {
+        List<CoinTile> coins = new ArrayList<>();
+        for (DisplacedCoin d : displacedCoins) {
+            if (d.coin().isCollecting()) {
+                coins.add(d.coin());
+            }
+        }
+        return coins;
     }
 
     // Box gravity. Scans the whole board bottom-up and drops every resting box with nothing
@@ -806,14 +854,20 @@ public class Game implements GameContext {
             }
             setCell(x, y, z, EmptyTile.INSTANCE);
             b.fallTo(land);
+            // A box landing on a coin collects it, like a pushed box sliding onto one.
+            if (tileAt(x, y, land) instanceof CoinTile coin) {
+                displacedCoins.add(new DisplacedCoin(coin, b));
+            }
             setCell(x, y, land, b);
         }
     }
 
     // True if a falling box must stop on top of (x,y,z). Wolves and boars don't stop it: a
-    // box that lands on one crushes it (see applyBoxGravity).
+    // box that lands on one crushes it (see applyBoxGravity). Coins don't either: a box
+    // that lands on one collects it.
     private boolean blocksBoxFall(int x, int y, int z, ArrayList<BoxTile> boxes) {
-        if (!(tileAt(x, y, z) instanceof EmptyTile)) {
+        Tile t = tileAt(x, y, z);
+        if (!(t instanceof EmptyTile || t instanceof CoinTile)) {
             return true;
         }
         for (BoxTile b : boxes) {
@@ -921,13 +975,13 @@ public class Game implements GameContext {
     }
 
     @Override
-    public boolean isWolfAt(int x, int y, int z) {
+    public Wolf wolfAt(int x, int y, int z) {
         for (Wolf w : level().getWolves()) {
             if (w.claims(x, y, z)) {
-                return true;
+                return w;
             }
         }
-        return false;
+        return null;
     }
     @Override
     public Boar boarAt(int x, int y, int z) {
@@ -965,6 +1019,13 @@ public class Game implements GameContext {
     @Override
     public void startPlayerClimb(int entryX, int entryY, int offX, int offY, int offZ) {
         player.startClimb(entryX, entryY, offX, offY, offZ);
+    }
+
+    // Counted down at the top of each playing frame, starting the frame after it is set,
+    // so the hold lasts at least `seconds`. A longer hold already running is kept.
+    @Override
+    public void holdPlayer(double seconds) {
+        holdTime = Math.max(holdTime, seconds);
     }
 
     @Override

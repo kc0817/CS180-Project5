@@ -5,6 +5,7 @@ import java.awt.image.BufferedImage;
 import tiles.BoxTile;
 import tiles.Tile;
 import entities.Boar;
+import entities.Wolf;
 
 /**
  * The narrow "world" handle that {@link Tile}s are given so their behaviour hooks
@@ -41,7 +42,7 @@ public interface GameContext {
     boolean isSolidAt(int x, int y, int z);      // OOB -> true
     boolean isWallAt(int x, int y, int z);       // OOB -> true
     boolean isPushableAt(int x, int y, int z);   // OOB -> false
-    boolean isWolfAt(int x, int y, int z);       // a wolf stands in or is moving into it
+    Wolf wolfAt(int x, int y, int z);         // the wolf standing in or moving into it (or null)
     Boar boarAt(int x, int y, int z);         // returns the specified boar (or null)
 
     // --- World mutations a tile may request ---
@@ -58,6 +59,9 @@ public interface GameContext {
      * {@link BoxTile#canEnter} confirmed the line is clear.
      */
     void beginPushChain(BoxTile origin, int dirX, int dirY);
+
+    /** Keep the player from starting a move (from input) for at least {@code seconds}. */
+    void holdPlayer(double seconds);
 
     /** Bump the collected-coin counter (scoring stays owned by Game). */
     void incrementCoins();

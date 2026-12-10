@@ -2,6 +2,7 @@ package tiles;
 
 import java.awt.image.BufferedImage;
 import entities.Boar;
+import entities.Wolf;
 import main.GameContext;
 
 /**
@@ -63,7 +64,9 @@ public class BoxTile extends Tile {
         // blocks behind me) along (dirX,dirY). The move is legal only if that whole
         // line ends on a free, in-bounds cell. A wall, the board edge, or a
         // non-pushable blocker anywhere along the line stops the push, and so does a
-        // wolf or boar standing in (or moving into) the cell the front block would land in.
+        // wolf or boar in the cell the front block would land in, unless it can get out of
+        // the way this turn (a standing wolf with an open cell to step to, or a boar with
+        // somewhere to walk).
         // A box that is still falling can't be shoved (its cell is already the landing
         // cell, but it is visibly mid-air), and neither can a line that contains one.
         if (lerping) {
@@ -85,10 +88,13 @@ public class BoxTile extends Tile {
                 break;
             }
         }
-        // The end of the line must be free: no other solid tile, no wolf and no boar.
-        Boar b = null;
-        return !ctx.isSolidAt(fx, fy, gridZ) && !ctx.isWolfAt(fx, fy, gridZ)
-                && ((b = ctx.boarAt(fx, fy, gridZ)) == null || b.nextStep() != null);
+        // The end of the line must be free: no other solid tile, and no wolf or boar
+        // that can't move out of it.
+        Wolf w = ctx.wolfAt(fx, fy, gridZ);
+        Boar b = ctx.boarAt(fx, fy, gridZ);
+        return !ctx.isSolidAt(fx, fy, gridZ)
+                && (w == null || w.canDodgeBox(dirX, dirY))
+                && (b == null || b.nextStep() != null);
     }
 
     @Override

@@ -45,8 +45,11 @@ public class MessageTile extends Tile {
     // px: an upward bubble's tail tip (row 30) touches the cell's top, and the downward
     // bubble's tail tip (row 1) touches the cell's bottom.
     public static final int yOffset = -30;
-    public static final int DOWN_Y_OFFSET = 31;
+    public static final int DOWN_Y_OFFSET = 16;
+    // Horizontal nudge of the tail tip, in sprite px, for the upward bubbles (both share
+    // it, so their tails meet at one point) and for the downward bubble.
     public static final int xOffset = 10;
+    public static final int DOWN_X_OFFSET = 20;
     // The bubbles, by sprite sheet row: above the tile with the tail on the right cap
     // (opens left), above with the tail on the left cap (opens right), and below the
     // tile with the tail on the left cap (opens right). All three share the body's rows
@@ -65,6 +68,9 @@ public class MessageTile extends Tile {
         EXPANDING,
         TEXT
     }
+    // Seconds the player is held on this cell the first time they arrive, so they
+    // notice the bubble instead of running straight past it.
+    public static final double FIRST_VISIT_HOLD = 0.5;
     // Seconds for the bubble to grow or shrink to a new width.
     public static final double LERP_TIME = 0.25;
     // Space, in sprite px, between the text and each side of the stretched center.
@@ -104,6 +110,9 @@ public class MessageTile extends Tile {
     private static final int TEXT_AREA_HEIGHT = 16;
 
     private State state;
+    // Whether the player has arrived here yet. Reset with the level, since a restart
+    // re-reads the level file and builds new tiles.
+    private boolean visited;
     // The message's text, one entry per quoted string on its level-file `msg` line. A
     // "\n" in an entry starts a new line.
     private final ArrayList<String> text;
@@ -150,6 +159,10 @@ public class MessageTile extends Tile {
     // descent, fall).
     @Override
     public void onArrive(GameContext ctx) {
+        if (!visited) {
+            visited = true;
+            ctx.holdPlayer(FIRST_VISIT_HOLD);
+        }
         state = State.PREVIEW;
         chooseDirection(ctx);
     }
@@ -265,7 +278,7 @@ public class MessageTile extends Tile {
     private boolean fits(GameContext ctx, int b, int w) {
         int s = GamePanel.drawScale;
         GamePanel panel = ctx.panel();
-        int[] x = bubbleEdges(ctx, b != UP_LEFT, w);
+        int[] x = bubbleEdges(ctx, b, w);
         int top = bubbleTop(ctx, b);
         int y0 = top + (b == DOWN ? DOWN_FIRST_ROW : UP_FIRST_ROW) * s;
         int y1 = top + (b == DOWN ? DOWN_END_ROW : UP_END_ROW) * s;
@@ -280,19 +293,20 @@ public class MessageTile extends Tile {
         return screen[1] + (b == DOWN ? DOWN_Y_OFFSET : yOffset) * GamePanel.drawScale;
     }
 
-    // The screen x of the left cap's piece for a bubble whose center is `w` screen px
-    // wide, opening the given way. The tail tip stays at the same point either way.
-    private int leftCapX(GameContext ctx, boolean right, int w) {
+    // The screen x of the left cap's piece for bubble `b` with a center `w` screen px
+    // wide. The tail tip is at the tile's x plus xOffset (upward) or DOWN_X_OFFSET
+    // (downward); the cap with the tail stays there and the bubble opens away from it.
+    private int leftCapX(GameContext ctx, int b, int w) {
         int s = GamePanel.drawScale;
         int[] screen = ctx.panel().spriteGridCoordsToPanelCoords(ctx.camera(), gridX, gridY, gridZ);
-        int tailX = screen[0] + (xOffset + LEFT_OPEN_TAIL) * s;
-        return right ? tailX - RIGHT_OPEN_TAIL * s : tailX - LEFT_OPEN_TAIL * s - w - 32 * s;
+        int tailX = screen[0] + ((b == DOWN ? DOWN_X_OFFSET : xOffset) + LEFT_OPEN_TAIL) * s;
+        return b == UP_LEFT ? tailX - LEFT_OPEN_TAIL * s - w - 32 * s : tailX - RIGHT_OPEN_TAIL * s;
     }
 
-    // The screen x of the bubble's leftmost and (exclusive) rightmost border pixels.
-    private int[] bubbleEdges(GameContext ctx, boolean right, int w) {
+    // The screen x of bubble `b`'s leftmost and (exclusive) rightmost border pixels.
+    private int[] bubbleEdges(GameContext ctx, int b, int w) {
         int s = GamePanel.drawScale;
-        int x = leftCapX(ctx, right, w);
+        int x = leftCapX(ctx, b, w);
         return new int[] {x + LEFT_CAP_EDGE * s, x + (64 + RIGHT_CAP_EDGE + 1) * s + w};
     }
 
@@ -368,7 +382,7 @@ public class MessageTile extends Tile {
         // Left cap, stretched center, right cap; the cap with the tail stays at the tile.
         int w = (int) Math.round(currentWidth() * s);
         int d = bubble;
-        int centerX = leftCapX(ctx, bubble != UP_LEFT, w) + piece;
+        int centerX = leftCapX(ctx, bubble, w) + piece;
         int rightX = centerX + w;
         g.drawImage(left[d], centerX - piece, top, piece, piece, ctx.panel());
         if (w > 0) {

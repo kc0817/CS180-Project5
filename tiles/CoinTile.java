@@ -59,7 +59,9 @@ public class CoinTile extends Tile {
         }
         t += ctx.dt() / RISE_LERP_TIME;
 
-        if (isFinished()) 
+        // Only clear the cell if it still holds this coin: a box pushed onto a coin
+        // takes over the cell, and the coin finishes its animation off-grid.
+        if (isFinished() && ctx.tileAt(gridX, gridY, gridZ) == this)
             ctx.level().set(gridX, gridY, gridZ, EmptyTile.INSTANCE);
     }
 
