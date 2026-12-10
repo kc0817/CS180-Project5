@@ -318,6 +318,8 @@ public class GamePanel extends JPanel {
             drawables.add(b);
         // Coins a box landed on are no longer in the grid; draw their rise here.
         drawables.addAll(game.collectingDisplacedCoins());
+        // Boxes that fell into water have left the grid too.
+        drawables.addAll(game.sinkingBoxes());
         // Back to front: plane x+y, then z bottom-up (see Drawable.depthKey). The sort is
         // stable, so equal keys keep their insertion order.
         drawables.sort(Comparator.comparingDouble(d -> d.zOrder(game)));
@@ -414,7 +416,10 @@ public class GamePanel extends JPanel {
             for (int y = (int) Math.floor(minY) - WATER_PADDING; y <= (int) Math.ceil(maxY) + WATER_PADDING; y++) {
                 boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
                 if (!insideMap) {
-                    drawables.add(new WaterTile(sheet, x, y, WATER_Z, xDim, yDim));
+                    // Near the map: a random mix of water and stones in water (fixed per
+                    // cell and level). Further out: open water.
+                    int[] sprite = WaterTile.decorativeSprite(x, y, xDim, yDim, game.curLevel());
+                    drawables.add(new WaterTile(sheet, sprite[0], sprite[1], x, y, WATER_Z, true));
                 }
             }
         }

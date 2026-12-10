@@ -102,13 +102,35 @@ public class Supervisor {
             }
             double dt = dtNanos / 1e9;
             prevNanos = curNanos;
-            
+
+            // R re-reads the level the player is on from its file, instantly (no wipe).
+            // Taken every frame so a press on the title/level screens does nothing.
+            if (game.getInput().takeReloadRequest()
+                    && (mode == Mode.GAME_ACTIVE || mode == Mode.PAUSED)) {
+                reloadCurrentLevel();
+            }
+
             if (mode == Mode.GAME_ACTIVE) {
                 game.update(dt);
                 if (panel != null) {
                     panel.repaint();
                 }
             }
+        }
+    }
+
+    // Re-reads the current level from its file and restarts it. A file with an error in it
+    // (say, mid-edit) is reported and the level is left as it was, rather than crashing.
+    private void reloadCurrentLevel() {
+        try {
+            game.startLevel(game.curLevel());
+        } catch (RuntimeException e) {
+            System.err.println("Could not reload level " + (game.curLevel() + 1) + ": "
+                    + e.getMessage());
+            return;
+        }
+        if (panel != null) {
+            panel.repaint();
         }
     }
 

@@ -27,6 +27,7 @@ import tiles.BoxTile;
 import tiles.RampTile;
 import tiles.Tile;
 import tiles.TileOperation;
+import tiles.WaterTile;
 
 import java.awt.image.BufferedImage;
 
@@ -66,6 +67,12 @@ public class Game implements GameContext {
     // once the box finishes sliding or falling in, and dropped when its animation ends.
     private record DisplacedCoin(CoinTile coin, BoxTile box) {}
     private final ArrayList<DisplacedCoin> displacedCoins = new ArrayList<>();
+
+    // Boxes that fell into water. They are off the board, so Game updates them here and
+    // GamePanel draws them, until they have dropped past the bottom of the screen.
+    private final ArrayList<BoxTile> sinkingBoxes = new ArrayList<>();
+    // Safety cap on how far a sinking box falls (in cells) if it never leaves the screen.
+    private static final double MAX_SINK_DEPTH = 64;
 
     // Every level holds this many apples; the title screen shows one apple per slot.
     public static final int APPLES_PER_LEVEL = 3;
@@ -129,7 +136,7 @@ public class Game implements GameContext {
         input = new Input();
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 6);
         followPlayer();
     }
 
@@ -180,9 +187,35 @@ public class Game implements GameContext {
             case "dd":
                 return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z);
             case "s":
-                return new ImmovableTile("stone", tileSpritesheet, 8, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z);
             case "s2":
-                return new ImmovableTile("stone2", tileSpritesheet, 10, 5, x, y, z);
+                return new ImmovableTile("stone2", tileSpritesheet, 7, 5, x, y, z);
+            case "s3":
+                return new ImmovableTile("stone3", tileSpritesheet, 8, 5, x, y, z);
+            case "s4":
+                return new ImmovableTile("stone4", tileSpritesheet, 9, 5, x, y, z);
+            case "s5":
+                return new ImmovableTile("stone5", tileSpritesheet, 10, 5, x, y, z);
+            case "s6":
+                return new ImmovableTile("stone6", tileSpritesheet, 0, 6, x, y, z);
+            case "s7":
+                return new ImmovableTile("stone7", tileSpritesheet, 1, 6, x, y, z);
+            case "sw":
+                return new ImmovableTile("stone in water", tileSpritesheet, 2, 6, x, y, z);
+            case "s2w":
+                return new ImmovableTile("stone2 in water", tileSpritesheet, 4, 6, x, y, z);
+            case "s3w":
+                return new ImmovableTile("stone3 in water", tileSpritesheet, 3, 6, x, y, z);
+            case "s4w":
+                return new ImmovableTile("stone4 in water", tileSpritesheet, 2, 7, x, y, z);
+            case "s6w":
+                return new ImmovableTile("stone6 in water", tileSpritesheet, 7, 6, x, y, z);
+            case "s7w":
+                return new ImmovableTile("stone7 in water", tileSpritesheet, 1, 7, x, y, z);
+            case "s8w":
+                return new ImmovableTile("stone8 in water", tileSpritesheet, 9, 6, x, y, z);
+            case "s9w":
+                return new ImmovableTile("stone9 in water", tileSpritesheet, 10, 6, x, y, z);
             case "box":
                 return new BoxTile("box", tileSpritesheet, 11, 3, x, y, z);
             case "er": {
@@ -207,6 +240,12 @@ public class Game implements GameContext {
             }
             case "c":
                 return new CoinTile("coin", coinSpritesheet, coinShadowSpritesheet, 0, 0, 8, x, y, z);
+            case "w":
+                return new WaterTile(tileSpritesheet, 6, 8, x, y, z);
+            case "w2":
+                return new WaterTile(tileSpritesheet, 7, 8, x, y, z);
+            case "w3":
+                return new WaterTile(tileSpritesheet, 8, 8, x, y, z);
             case "goal":
                 return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z, sporeFrames);
             default:
@@ -327,6 +366,7 @@ public class Game implements GameContext {
                     t.update(this);
                 });
                 updateDisplacedCoins();
+                updateSinkingBoxes();
 
                 for (Wolf w : level().getWolves()) {
                     w.update();
@@ -504,6 +544,7 @@ public class Game implements GameContext {
         restNotified = false;
         holdTime = 0;
         displacedCoins.clear();
+        sinkingBoxes.clear();
         levelCoins = 0;
     }
 
@@ -630,6 +671,7 @@ public class Game implements GameContext {
         holdTime = 0;
         pendingDeferredChain = null;
         displacedCoins.clear();
+        sinkingBoxes.clear();
         state = State.PLAYING;
     }
 
@@ -713,6 +755,15 @@ public class Game implements GameContext {
             return;
         }
         Tile target = tileAt(tx, ty, tz);
+        // A passable cell over water can't be walked into (a box can still be pushed
+        // there: it is solid, so it skips this check, and it falls in).
+        if (!target.isSolid() && !target.isWall() && isOverWater(tx, ty, tz)) {
+            return;
+        }
+        // Nor can it step under a falling box, which would otherwise stop in mid-air on top.
+        if (boxFallingOnto(tx, ty, tz)) {
+            return;
+        }
         if (target.canEnter(this, gx, gy)) {
             target.enter(this, gx, gy);
         }
@@ -737,7 +788,7 @@ public class Game implements GameContext {
         int dx = player.getGridX() + gx + ox;
         int dy = player.getGridY() + gy + oy;
         int dz = player.getGridZ() + oz;
-        if (!inBounds(dx, dy, dz) || isSolidAt(dx, dy, dz)) {
+        if (!inBounds(dx, dy, dz) || isSolidAt(dx, dy, dz) || isOverWater(dx, dy, dz)) {
             return false;
         }
         player.startClimb(gx, gy, ox, oy, oz);
@@ -851,10 +902,13 @@ public class Game implements GameContext {
     }
 
     // Box gravity. Scans the whole board bottom-up and drops every resting box with nothing
-    // under it straight down until the cell below it is occupied (any tile, the player, or
-    // a box mid-slide) or it reaches the bottom layer. Bottom-up order lets a
-    // stack fall together: the lower box moves first, so the one above sees it gone in the
-    // same pass and follows at the same speed.
+    // under it ONE cell at a time: each step moves its grid cell down a layer, and the next
+    // step starts the frame the previous one's lerp ends, so the box's grid z passes through
+    // every layer of the fall (collecting any coin on the way). It stops once the cell below
+    // is occupied (any tile, the player, or a box mid-slide) or it reaches the bottom layer;
+    // if the cell below is water it leaves the board and sinks (see sinkingBoxes). Bottom-up
+    // order lets a stack fall together: the lower box moves first, so the one above sees it
+    // gone in the same pass and follows at the same speed.
     private void applyBoxGravity() {
         Level level = getCurLevel();
         ArrayList<BoxTile> boxes = new ArrayList<>();
@@ -869,47 +923,111 @@ public class Game implements GameContext {
         }
         // `boxes` is in ascending z, so lower boxes are handled first.
         for (BoxTile b : boxes) {
-            // A box that just finished falling crushes any wolf or boar standing in, or
-            // stepping into, its landing cell.
-            if (b.takeLanding()) {
-                for (Wolf wolf : level.getWolves()) {
-                    if (wolf.endsTurnAt(b.getGridX(), b.getGridY(), b.getGridZ())) {
-                        wolf.crush();
-                    }
-                }
-                for (Boar boar : level.getBoars()) {
-                    if (boar.endsTurnAt(b.getGridX(), b.getGridY(), b.getGridZ())) {
-                        boar.crush();
-                    }
-                }
-            }
+            // How far the step that just finished overshot, or -1 if the box wasn't falling.
+            double carry = b.takeFallStepEnd();
             if (b.isLerping()) {
                 continue;
             }
             int x = b.getGridX(), y = b.getGridY(), z = b.getGridZ();
-            int land = z;
-            while (land > 0 && !blocksBoxFall(x, y, land - 1, boxes)) {
-                land--;
-            }
-            if (land == z) {
+            if (z > 0 && !blocksBoxFall(x, y, z - 1, boxes)) {
+                setCell(x, y, z, EmptyTile.INSTANCE);
+                if (tileAt(x, y, z - 1) instanceof WaterTile) {
+                    // Into the water: off the board for good. The water cell stays put.
+                    b.sink(Math.max(0, carry));
+                    sinkingBoxes.add(b);
+                    continue;
+                }
+                b.fallOneCell(Math.max(0, carry));
+                // A box falling onto a coin collects it, like a pushed box sliding onto one.
+                if (tileAt(x, y, z - 1) instanceof CoinTile coin) {
+                    displacedCoins.add(new DisplacedCoin(coin, b));
+                }
+                setCell(x, y, z - 1, b);
                 continue;
             }
-            setCell(x, y, z, EmptyTile.INSTANCE);
-            b.fallTo(land);
-            // A box landing on a coin collects it, like a pushed box sliding onto one.
-            if (tileAt(x, y, land) instanceof CoinTile coin) {
-                displacedCoins.add(new DisplacedCoin(coin, b));
+            // A box that just came to rest after a fall crushes any wolf or boar standing
+            // in, or stepping into, its landing cell. Cells it only passed through don't.
+            if (carry >= 0) {
+                for (Wolf wolf : level.getWolves()) {
+                    if (wolf.endsTurnAt(x, y, z)) {
+                        wolf.crush();
+                    }
+                }
+                for (Boar boar : level.getBoars()) {
+                    if (boar.endsTurnAt(x, y, z)) {
+                        boar.crush();
+                    }
+                }
             }
-            setCell(x, y, land, b);
         }
+    }
+
+    // Advances each box sinking through water and drops it once it is drawn entirely below
+    // the bottom of the panel.
+    private void updateSinkingBoxes() {
+        for (BoxTile b : sinkingBoxes) {
+            b.update(this);
+        }
+        sinkingBoxes.removeIf(b -> {
+            if (b.getGridZ() - b.renderZ() > MAX_SINK_DEPTH) {
+                return true;
+            }
+            if (panel == null) {
+                return false;
+            }
+            int[] screen = panel.spriteGridCoordsToPanelCoords(
+                    camera, b.renderX(), b.renderY(), b.renderZ());
+            return screen[1] >= panel.getHeight();
+        });
+    }
+
+    /** Boxes that fell into water and are dropping off the board. */
+    public List<BoxTile> sinkingBoxes() {
+        return sinkingBoxes;
+    }
+
+    // True if a box is falling down column (x,y) toward (x,y,z) with nothing in between to
+    // stop it. A box falls one cell at a time, so the cell it will land in isn't held for
+    // it until it gets there.
+    private boolean boxFallingOnto(int x, int y, int z) {
+        for (int k = z + 1; k < level().getZDim(); k++) {
+            Tile t = tileAt(x, y, k);
+            if (t instanceof BoxTile b && b.isFalling()) {
+                return true;
+            }
+            if (!(t instanceof EmptyTile || t instanceof CoinTile)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // True if the first non-empty tile below (x,y,z) is water: a passable cell there would
+    // drop whatever stands in it into the water, so the player may not move in. Any solid
+    // tile or wall in between (ground, a box, a ramp) holds it up instead, except a box
+    // that is itself falling: it may be on its way into the same water.
+    private boolean isOverWater(int x, int y, int z) {
+        for (int k = z - 1; k >= 0; k--) {
+            Tile t = tileAt(x, y, k);
+            if (t instanceof WaterTile) {
+                return true;
+            }
+            if (t instanceof BoxTile b && b.isFalling()) {
+                continue;
+            }
+            if (t.isSolid() || t.isWall()) {
+                return false;
+            }
+        }
+        return false;
     }
 
     // True if a falling box must stop on top of (x,y,z). Wolves and boars don't stop it: a
     // box that lands on one crushes it (see applyBoxGravity). Coins don't either: a box
-    // that lands on one collects it.
+    // that lands on one collects it. Nor does water: a box falls into it and sinks.
     private boolean blocksBoxFall(int x, int y, int z, ArrayList<BoxTile> boxes) {
         Tile t = tileAt(x, y, z);
-        if (!(t instanceof EmptyTile || t instanceof CoinTile)) {
+        if (!(t instanceof EmptyTile || t instanceof CoinTile || t instanceof WaterTile)) {
             return true;
         }
         for (BoxTile b : boxes) {

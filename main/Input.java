@@ -10,6 +10,11 @@ public class Input implements KeyListener {
     // True while E (the interact key, e.g. reading a message tile) is held.
     public boolean eDown;
 
+    // Set when R is pressed; the game loop takes it (see takeReloadRequest) and re-reads
+    // the current level from its file. rDown ignores the key's auto-repeat while held.
+    private volatile boolean reloadRequested;
+    private boolean rDown;
+
     // --- WASD keyboard controls -------------------------------------------
     // The player can only move along grid lines, so only ONE of dx/dy may be
     // nonzero at a time. Each direction key is tracked individually, and
@@ -44,6 +49,14 @@ public class Input implements KeyListener {
             return null;
         }
         return new int[] {pressX, pressY};
+    }
+
+    // True once per R press: whether the level should be re-read from its file. Called by
+    // the game loop every frame, so a press made on the title screen is simply discarded.
+    public boolean takeReloadRequest() {
+        boolean requested = reloadRequested;
+        reloadRequested = false;
+        return requested;
     }
 
     // Marks the buffered press as used (Game calls this whenever a move starts).
@@ -95,6 +108,12 @@ public class Input implements KeyListener {
             case KeyEvent.VK_E:
                 eDown = true;
                 break;
+            case KeyEvent.VK_R:
+                if (!rDown) {
+                    reloadRequested = true;
+                }
+                rDown = true;
+                break;
             default:
                 return; // ignore other keys
         }
@@ -121,6 +140,9 @@ public class Input implements KeyListener {
                 break;
             case KeyEvent.VK_E:
                 eDown = false;
+                break;
+            case KeyEvent.VK_R:
+                rDown = false;
                 break;
             case KeyEvent.VK_T:
                 drawBlackBars = true;
