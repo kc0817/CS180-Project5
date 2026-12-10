@@ -1,5 +1,6 @@
 package main;
 
+import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.JButton;
@@ -7,11 +8,19 @@ import javax.swing.JLabel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.Font;
 import java.awt.FontFormatException;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 
@@ -143,46 +152,103 @@ public class Supervisor {
         }
     }
 
-    // The title page: a centered title label above a Play button. Play flips the CardLayout
-    // to the game wrapper and switches the Supervisor into GAME_ACTIVE mode so the frame loop
-    // starts advancing/drawing the world.
+    // Title-screen level button sizing. Each button is tall enough to hold its "Level n"
+    // label on top and a row of apples (one per apple in the level) underneath.
+    private static final int LEVEL_BUTTON_W = 220, LEVEL_BUTTON_H = 140;
+    // The apple sprite region is 12x14 px, drawn at 3x.
+    private static final int APPLE_W = 36, APPLE_H = 42;
+    private static final int APPLE_GAP = 8;       // horizontal gap between apples
+    private static final int APPLE_BOTTOM_PAD = 20; // apple row's gap above the button bottom
+    // Empty space below the button row so it doesn't sit flush with the window's bottom.
+    private static final int FOOTER_BOTTOM_PAD = 180;
+    // Level buttons are laid out in a grid this many columns wide, filled left to right,
+    // top to bottom (so level 5 sits below level 1).
+    private static final int LEVEL_GRID_COLS = 4;
+    private static final int LEVEL_GRID_GAP = 20;
+
+    // The title page: a centered title label above a row of level buttons. Each button
+    // starts that level, flips the CardLayout to the game wrapper, and switches the
+    // Supervisor into GAME_ACTIVE mode so the frame loop starts advancing/drawing the world.
     private JPanel buildTitleCard() {
         JPanel title = new JPanel(new BorderLayout());
 
-        JLabel titleLabel = new JLabel("CS180 Isometric Game", SwingConstants.CENTER);
+        JLabel titleLabel = new JLabel("Hungry Hungry Deer", SwingConstants.CENTER);
         titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 48f));
         title.add(titleLabel, BorderLayout.CENTER);
 
-        JButton playButton = new JButton("Play");
-        playButton.setFont(uiFont.deriveFont(20f));
-        playButton.setFocusable(false);
-        playButton.addActionListener(e -> {
-            cards.show(rootPane, CARD_GAME);
-            setMode(Mode.GAME_ACTIVE);
-            // The GamePanel only receives KeyEvents when focused; grab focus on the EDT.
-            panel.requestFocusInWindow();
-        });
-
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        footer.add(playButton);
+        // The grid holds the buttons; the FlowLayout footer centres it horizontally and
+        // keeps every cell at the buttons' preferred size instead of stretching them.
+        JPanel grid = new JPanel(new GridLayout(0, LEVEL_GRID_COLS, LEVEL_GRID_GAP, LEVEL_GRID_GAP));
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        footer.setBorder(BorderFactory.createEmptyBorder(0, 0, FOOTER_BOTTOM_PAD, 0));
+        footer.add(grid);
         // One button per loaded level ("Level n", 1-indexed). Each starts a fresh run of
         // that level via Game.startLevel and jumps straight into the game page (no wipe).
         for (int i = 0; i < game.numLevels(); i++) {
             final int levelIndex = i;
-            JButton levelButton = new JButton("Level " + (i + 1));
-            levelButton.setFont(uiFont.deriveFont(20f));
+            JButton levelButton = new LevelButton(levelIndex);
+            levelButton.setFont(uiFont.deriveFont(28f));
             levelButton.setFocusable(false);
             levelButton.addActionListener(e -> {
                 game.startLevel(levelIndex);
                 cards.show(rootPane, CARD_GAME);
                 setMode(Mode.GAME_ACTIVE);
+                // The GamePanel only receives KeyEvents when focused; grab focus on the EDT.
                 panel.requestFocusInWindow();
             });
-            footer.add(levelButton);
+            grid.add(levelButton);
         }
         title.add(footer, BorderLayout.SOUTH);
 
         return title;
+    }
+
+    // A title-screen level button: "Level n" along the top, and below it one apple per
+    // apple in the level. Collected apples (the level's best completed run) are drawn
+    // opaque from the left; the uncollected rest, i.e. from the rightmost apple inward,
+    // are drawn at 50% opacity. Reads the best count live on every paint, so the row is
+    // current whenever the title page is shown.
+    private class LevelButton extends JButton {
+        private final int levelIndex;
+
+        LevelButton(int levelIndex) {
+            super("Level " + (levelIndex + 1));
+            this.levelIndex = levelIndex;
+            Dimension size = new Dimension(LEVEL_BUTTON_W, LEVEL_BUTTON_H);
+            setPreferredSize(size);
+            setMinimumSize(size);
+            setVerticalAlignment(SwingConstants.TOP);
+            setMargin(new Insets(18, 10, 10, 10));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            BufferedImage sheet = game.coinSpritesheet();
+            if (sheet == null) {
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                int n = Game.APPLES_PER_LEVEL;
+                int collected = game.bestCoins(levelIndex);
+                int rowW = n * APPLE_W + (n - 1) * APPLE_GAP;
+                int x0 = (getWidth() - rowW) / 2;
+                int y = getHeight() - APPLE_BOTTOM_PAD - APPLE_H;
+                for (int i = 0; i < n; i++) {
+                    float alpha = i < collected ? 1f : 0.5f;
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+                    int x = x0 + i * (APPLE_W + APPLE_GAP);
+                    // Same 12x14 apple region of the first frame the in-game HUD uses.
+                    g2.drawImage(sheet, x, y, x + APPLE_W, y + APPLE_H,
+                            10, 10, 22, 24, null);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 
     // The game wrapper page. There is NO separate top bar: the GamePanel fills the entire

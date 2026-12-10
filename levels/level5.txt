@@ -1,0 +1,44 @@
+20 20 2
+0 0 1
+
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+
+e    e    g    g    g    g    g    g    wolf e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    g    g    g    g    g    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    g    g    g    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    g    g    e    e    e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    c    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e 
+e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e    e

@@ -459,16 +459,25 @@ public class GamePanel extends JPanel {
 
             // Vertically centre the text baselines on the sprite's mid-line so the whole
             // group reads as a single aligned row.
-            statusLabelBounds = new Rectangle(coinsX, groupTop, rightAnchor - coinsX, rowH);
+            // The apple is drawn 14 source px tall (vs 12 wide) so its bottom isn't
+            // clipped; scale that height by the same factor as the width.
+            int appleH = Math.round(rowH * 14 / 12f);
+            // The apple is nudged up this many px so it sits level with the text.
+            int appleY = groupTop - 5;
+            int boundsTop = Math.min(groupTop, appleY);
+            int boundsBottom = Math.max(groupTop + rowH, appleY + appleH);
+            statusLabelBounds = new Rectangle(coinsX, boundsTop, rightAnchor - coinsX,
+                    boundsBottom - boundsTop);
 
             int midY = groupTop + rowH / 2;
             int baseline = midY - fm.getHeight() / 2 + fm.getAscent();
 
             g.drawString(coinsStr, coinsX, baseline);
-            // Source is always the (0, 0, 32, 32) region; the destination is the square row.
+            // Source is the 12x14 apple region of the first frame (rows 10-23, so the
+            // apple's bottom rows are included); width fills the row, height keeps aspect.
             g.drawImage(coinSprite,
-                    spriteX, groupTop, spriteX + rowH, groupTop + rowH,
-                    10, 10, 22, 22, this);
+                    spriteX, appleY, spriteX + rowH, appleY + appleH,
+                    10, 10, 22, 24, this);
             g.drawString(levelStr, levelX, baseline);
         } finally {
             g.setFont(prevFont);

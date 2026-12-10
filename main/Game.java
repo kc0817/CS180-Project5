@@ -71,6 +71,15 @@ public class Game implements GameContext {
     // against double-counting; the counter itself lives here (scoring is Game's job).
     private int coinsCollected;
 
+    // Every level holds this many apples; the title screen shows one apple per slot.
+    public static final int APPLES_PER_LEVEL = 3;
+    // Apples collected in the CURRENT attempt at the current level: reset whenever the
+    // level is (re)started, so dying and replaying doesn't double-count.
+    private int levelCoins;
+    // Per level (parallel to `levels`): the most apples the player has held when reaching
+    // that level's goal. Drives the apple row under each title-screen level button.
+    private int[] bestCoins;
+
     private GamePanel panel;
     private Input input;
     private Camera camera;
@@ -107,6 +116,7 @@ public class Game implements GameContext {
         levels = new ArrayList<>();
         levelPaths = new ArrayList<>();
         readLevels();
+        bestCoins = new int[levels.size()];
 
         input = new Input();
         int[] start = getCurLevel().getStart();
@@ -441,6 +451,12 @@ public class Game implements GameContext {
     }
     @Override
     public void restart(boolean success) {
+        // Reaching the goal finishes the level: record this attempt's apples if it's the
+        // best so far. Guarded so a repeat call during the wipe can't record twice.
+        if (success && state != State.LEVEL_TRANSITION) {
+            bestCoins[curLevelI] = Math.max(bestCoins[curLevelI],
+                    Math.min(levelCoins, APPLES_PER_LEVEL));
+        }
         // Don't change curLevelI here: doing so would make getCurLevel() return the NEXT
         // level while paintComponent is still drawing the wipe-in, so the current level's
         // tiles would disappear before the black rectangle covers them. Just record the
@@ -478,6 +494,7 @@ public class Game implements GameContext {
         restNotified = false;
         holdTime = 0;
         displacedCoins.clear();
+        levelCoins = 0;
     }
 
     // Called the instant the screen is fully black after the player beats the last level.
@@ -580,6 +597,11 @@ public class Game implements GameContext {
         return levels.size();
     }
 
+    // The most apples (0..APPLES_PER_LEVEL) collected in a completed run of level `index`.
+    public int bestCoins(int index) {
+        return bestCoins[index];
+    }
+
     /**
      * Begins a fresh run of a specific level (0-indexed), used by the title screen's level
      * buttons. Selects the level, re-reads it pristine from disk, and resets the player,
@@ -594,6 +616,7 @@ public class Game implements GameContext {
         player.setGridPosition(start[0], start[1], start[2]);
         followPlayer();
         coinsCollected = 0;
+        levelCoins = 0;
         restNotified = false;
         holdTime = 0;
         pendingDeferredChain = null;
@@ -1031,6 +1054,7 @@ public class Game implements GameContext {
     @Override
     public void incrementCoins() {
         coinsCollected++;
+        levelCoins++;
     }
 
     // --- Level loading ---
