@@ -64,6 +64,17 @@ public class Input implements KeyListener {
         pressPending = false;
     }
 
+    // Called by Game once per simulation frame, just before it reads dx/dy to start the
+    // player's next move. playerBusy is true while the player is mid-move. The keyboard
+    // needs nothing here; SimInput uses it to play its scripted moves.
+    public void update(double dt, boolean playerBusy) {
+    }
+
+    // Called by Game whenever the level (re)starts. Nothing to do for the keyboard;
+    // SimInput restarts its script.
+    public void reset() {
+    }
+
     // Recomputes dx/dy from the held keys. Because a keypress clears the
     // opposite axis, at most one of dx/dy is ever nonzero.
     private void recomputeAxes() {

@@ -21,6 +21,8 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Paths;
+import java.util.List;
 
 /**
  * The application's core coordinator and data-store owner. The whole program runs through
@@ -59,11 +61,28 @@ public class Supervisor {
     // Pixel font (assets/boldpixels.ttf) used for the title label and all button text.
     // The base font is registered once and derived to the needed size per component.
     public static final String UI_FONT_PATH = "assets/boldpixels.ttf";
+
+    // --- Title screen simulation -------------------------------------------------------
+    // Behind the title page a second Game plays TITLE_LEVEL_PATH by itself, driven by a
+    // SimInput that plays TITLE_SIM_COMMANDS in order and then starts over. Before each
+    // command the deer stands still for a random time between SIM_MIN_WAIT and
+    // SIM_MAX_WAIT seconds. Commands: SimInput.UP (-y), DOWN (+y), LEFT (-x), RIGHT (+x),
+    // and WAIT (stand still for SimInput.WAIT_TIME more).
+    public static final String TITLE_LEVEL_PATH = "levels/titlelevel.txt";
+    public static final double SIM_MIN_WAIT = 0;
+    public static final double SIM_MAX_WAIT = 1.5;
+    private static final List<Integer> TITLE_SIM_COMMANDS = List.of(
+        // e.g. SimInput.RIGHT, SimInput.RIGHT, SimInput.UP, SimInput.WAIT, SimInput.LEFT, ...
+    );
     private Font uiFont;
 
     // The single source of truth for all game state, created eagerly so every other class
     // can reach the world through the Supervisor regardless of the current mode.
     private final Game game;
+    // The simulated game behind the title page, and the panel that draws it. Volatile:
+    // the panel is created on the EDT and read by the frame loop.
+    private final Game titleGame;
+    private volatile GamePanel titlePanel;
     private GamePanel panel;
     private Mode mode;
 
@@ -72,7 +91,9 @@ public class Supervisor {
     private JPanel rootPane;
 
     public Supervisor() {
-        game = new Game();
+        game = new Game(new Input());
+        titleGame = new Game(new SimInput(TITLE_SIM_COMMANDS, SIM_MIN_WAIT, SIM_MAX_WAIT),
+                List.of(Paths.get(TITLE_LEVEL_PATH)));
         mode = Mode.TITLE;
     }
 
@@ -115,6 +136,14 @@ public class Supervisor {
                 if (panel != null) {
                     panel.repaint();
                 }
+            } else if (mode == Mode.TITLE) {
+                // The title page shows the simulated game instead. Only once its panel is
+                // up: Game reads the panel's size to update.
+                GamePanel tp = titlePanel;
+                if (tp != null && tp.isShowing()) {
+                    titleGame.update(dt);
+                    tp.repaint();
+                }
             }
         }
     }
@@ -140,11 +169,16 @@ public class Supervisor {
     private void createGUI() {
         uiFont = loadUIFont();
 
-        panel = new GamePanel(this);
+        panel = new GamePanel(this, game, false);
         game.setPanel(panel);
         // Hand the panel the BASE HUD font; it derives the pixel size each paint from the
         // HUD row height so the labels and the Home button stay pixel-perfect at any scale.
         panel.setUIFont(uiFont);
+
+        GamePanel tp = new GamePanel(this, titleGame, true);
+        titleGame.setPanel(tp);
+        tp.setUIFont(uiFont);
+        titlePanel = tp;
 
         rootPane = new JPanel(cards = new CardLayout());
 
@@ -188,11 +222,13 @@ public class Supervisor {
     private static final int LEVEL_GRID_COLS = 4;
     private static final int LEVEL_GRID_GAP = 20;
 
-    // The title page: a centered title label above a row of level buttons. Each button
-    // starts that level, flips the CardLayout to the game wrapper, and switches the
-    // Supervisor into GAME_ACTIVE mode so the frame loop starts advancing/drawing the world.
+    // The title page: a centered title label above a row of level buttons, laid over the
+    // simulated title game (titlePanel). Each button starts that level, flips the CardLayout
+    // to the game wrapper, and switches the Supervisor into GAME_ACTIVE mode so the frame
+    // loop starts advancing/drawing the world.
     private JPanel buildTitleCard() {
-        JPanel title = new JPanel(new BorderLayout());
+        JPanel title = titlePanel;
+        title.setLayout(new BorderLayout());
 
         JLabel titleLabel = new JLabel("Hungry Hungry Deer", SwingConstants.CENTER);
         titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 48f));
@@ -202,6 +238,9 @@ public class Supervisor {
         // keeps every cell at the buttons' preferred size instead of stretching them.
         JPanel grid = new JPanel(new GridLayout(0, LEVEL_GRID_COLS, LEVEL_GRID_GAP, LEVEL_GRID_GAP));
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        // See-through, so the title game shows around the buttons.
+        grid.setOpaque(false);
+        footer.setOpaque(false);
         footer.setBorder(BorderFactory.createEmptyBorder(0, 0, FOOTER_BOTTOM_PAD, 0));
         footer.add(grid);
         // One button per loaded level ("Level n", 1-indexed). Each starts a fresh run of

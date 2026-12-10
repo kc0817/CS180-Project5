@@ -39,6 +39,22 @@ public class Player implements Drawable {
     }
     private State state;
     private int frameNum;
+
+    // Idle animation. Normally only frames 0..IDLE_LOOP_END loop. Once the player has
+    // stood still for more than IDLE_FIDGET_DELAY seconds, the next time the loop would
+    // go past IDLE_LOOP_END it plays one of two longer parts instead, chosen 50/50:
+    //   LONG:  carries on through frame IDLE_LONG_END, then back to 0.
+    //   SHORT: jumps to IDLE_SHORT_START and plays to the strip's last frame, then back to 0.
+    // When that part loops back to 0 the wait starts over: after another IDLE_FIDGET_DELAY
+    // seconds of standing still a new part is chosen.
+    private static final double IDLE_FIDGET_DELAY = .5;
+    private static final int IDLE_LOOP_END = 2;
+    private static final int IDLE_LONG_END = 20;
+    private static final int IDLE_SHORT_START = 21;
+    private enum IdleFidget { NONE, LONG, SHORT }
+    private IdleFidget idleFidget = IdleFidget.NONE;
+    // Seconds the player has stood still since they last moved or a fidget part ended.
+    private double idleWait;
     private HashMap<State, Integer> numAnimationFramesMap;
 
     private Game game;
@@ -95,10 +111,10 @@ public class Player implements Drawable {
     public Player(Game game, int gridX, int gridY, int gridZ) {
         state = State.IDLE_N;
         numAnimationFramesMap = new HashMap<>();
-        numAnimationFramesMap.put(State.IDLE_W, 24);
-        numAnimationFramesMap.put(State.IDLE_N, 24);
-        numAnimationFramesMap.put(State.IDLE_E, 24);
-        numAnimationFramesMap.put(State.IDLE_S, 24);
+        numAnimationFramesMap.put(State.IDLE_W, 26);
+        numAnimationFramesMap.put(State.IDLE_N, 26);
+        numAnimationFramesMap.put(State.IDLE_E, 26);
+        numAnimationFramesMap.put(State.IDLE_S, 26);
         numAnimationFramesMap.put(State.WALK_W, 11);
         numAnimationFramesMap.put(State.WALK_N, 11);
         numAnimationFramesMap.put(State.WALK_E, 11);
@@ -145,6 +161,12 @@ public class Player implements Drawable {
     // snaps onto the destination tile center when it finishes. Chaining moves while
     // a key is held is Game's job, re-checked next frame once isBusy() is false.
     public void update() {
+        if (moving) {
+            idleWait = 0;
+            idleFidget = IdleFidget.NONE;
+        } else {
+            idleWait += game.getDt();
+        }
         updateAnimationState();
         if (!moving) {
             setStateIdle();
@@ -171,8 +193,47 @@ public class Player implements Drawable {
         timeSinceLastFrameUpdate += game.getDt();
         if (timeSinceLastFrameUpdate > GamePanel.ANIMATION_DT) {
             timeSinceLastFrameUpdate -= GamePanel.ANIMATION_DT;
-            frameNum = (frameNum + 1) % numAnimationFramesMap.get(state);
+            frameNum = isIdleState() ? nextIdleFrame() : (frameNum + 1) % numAnimationFramesMap.get(state);
         }
+    }
+    private boolean isIdleState() {
+        return state == State.IDLE_W || state == State.IDLE_N
+            || state == State.IDLE_E || state == State.IDLE_S;
+    }
+    // The idle frame after frameNum (see IDLE_FIDGET_DELAY).
+    private int nextIdleFrame() {
+        int lastFrame = numAnimationFramesMap.get(state) - 1;
+        switch (idleFidget) {
+            case LONG:
+                if (frameNum >= IDLE_LONG_END) {
+                    return endIdleFidget();
+                }
+                return frameNum + 1;
+            case SHORT:
+                if (frameNum >= lastFrame) {
+                    return endIdleFidget();
+                }
+                return frameNum + 1;
+            default:
+                if (frameNum < IDLE_LOOP_END) {
+                    return frameNum + 1;
+                }
+                if (idleWait > IDLE_FIDGET_DELAY) {
+                    if (Math.random() < 0.5) {
+                        idleFidget = IdleFidget.LONG;
+                        return IDLE_LOOP_END + 1;
+                    }
+                    idleFidget = IdleFidget.SHORT;
+                    return IDLE_SHORT_START;
+                }
+                return 0;
+        }
+    }
+    // A fidget part has finished: back to the short loop, and the wait starts over.
+    private int endIdleFidget() {
+        idleFidget = IdleFidget.NONE;
+        idleWait = 0;
+        return 0;
     }
     private void setStateWalk(int inputX, int inputY) {
         State prevState = state;

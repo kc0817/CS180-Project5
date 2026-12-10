@@ -1,7 +1,7 @@
 package tiles;
 
 import java.awt.Graphics;
-
+import java.awt.image.BufferedImage;
 import main.GameContext;
 
 /**
@@ -20,9 +20,19 @@ public class EmptyTile extends Tile {
     private EmptyTile() {
         super("empty", null, 0, 0, 0, 0, 0, 0);
     }
+    public EmptyTile(String name, BufferedImage spritesheet, int spritesheetX, int spritesheetY, int gridX, int gridY, int gridZ) {
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
+    }
+
+    @Override
+    public boolean shouldDraw() {
+        return spritesheet != null;
+    }
 
     @Override
     public void draw(Graphics g, GameContext ctx) {
+        if (spritesheet != null)
+            super.draw(g, ctx);
         // Empty cells render nothing.
     }
 }

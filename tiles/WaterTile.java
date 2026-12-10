@@ -21,18 +21,53 @@ import misc.Drawable;
  * </ul>
  */
 public class WaterTile extends Tile {
-    // Spritesheet row of the water tiles. Column 0 is open water; columns 1-4 are the
-    // shoreline variants for cells directly against each side of the map.
+    // Spritesheet row of the water tiles. Each column is named for the side(s) of the
+    // cell that carry a white shoreline edge (north = -y, south = +y, west = -x, east = +x).
+    // Column 10 on this row is not a water tile and is never used.
     public static final int SHEET_ROW = 10;
-    public static final int OPEN = 0, SOUTH = 1, EAST = 2, WEST = 3, NORTH = 4;
+    public static final int OPEN = 0;
+    public static final int SHORE_N = 1, SHORE_W = 2, SHORE_E = 3, SHORE_S = 4;
+    public static final int SHORE_NW = 5, SHORE_SE = 6, SHORE_SW = 7, SHORE_NE = 8;
+    public static final int SHORE_ALL = 9;
+
+    // Sprite column for each combination of solid neighbours, indexed by a bitmask:
+    // 1 = north, 2 = east, 4 = south, 8 = west. There is no sprite for three edges or for
+    // two opposite edges; three solid sides use a two-edge corner whose edges both face
+    // solids, and two opposite sides use one of the two single-edge tiles.
+    private static final int[] SHORE_COLUMNS = {
+        OPEN,      // 0:  none
+        SHORE_N,   // 1:  N
+        SHORE_E,   // 2:  E
+        SHORE_NE,  // 3:  N E
+        SHORE_S,   // 4:  S
+        SHORE_N,   // 5:  N S     (no N+S tile)
+        SHORE_SE,  // 6:  E S
+        SHORE_NE,  // 7:  N E S   (three sides)
+        SHORE_W,   // 8:  W
+        SHORE_NW,  // 9:  N W
+        SHORE_W,   // 10: E W     (no E+W tile)
+        SHORE_NW,  // 11: N E W   (three sides)
+        SHORE_SW,  // 12: S W
+        SHORE_NW,  // 13: N S W   (three sides)
+        SHORE_SW,  // 14: E S W   (three sides)
+        SHORE_ALL, // 15: all four
+    };
 
     // True for the off-board ring GamePanel draws; false for water in the level board.
     private final boolean decorative;
 
     /** Board water at (gridX, gridY, gridZ), drawn as open water. */
     public WaterTile(BufferedImage spritesheet, int gridX, int gridY, int gridZ) {
-        super("water", spritesheet, OPEN, SHEET_ROW, 0, gridX, gridY, gridZ);
-        decorative = false;
+        this(spritesheet, OPEN, gridX, gridY, gridZ, false);
+    }
+
+    /**
+     * Board water at (gridX, gridY, gridZ) with a white shoreline edge on each side that
+     * touches a solid block.
+     */
+    public WaterTile(BufferedImage spritesheet, int gridX, int gridY, int gridZ,
+                     boolean solidN, boolean solidE, boolean solidS, boolean solidW) {
+        this(spritesheet, shoreColumn(solidN, solidE, solidS, solidW), gridX, gridY, gridZ, false);
     }
 
     /**
@@ -42,20 +77,32 @@ public class WaterTile extends Tile {
      * @param yDim the level's y dimension (cells 0..yDim-1)
      */
     public WaterTile(BufferedImage spritesheet, int gridX, int gridY, int gridZ, int xDim, int yDim) {
-        super("water", spritesheet, column(gridX, gridY, xDim, yDim), SHEET_ROW, 0, gridX, gridY, gridZ);
-        decorative = true;
+        this(spritesheet, ringColumn(gridX, gridY, xDim, yDim), gridX, gridY, gridZ, true);
     }
 
-    // Picks the sprite column: a shoreline tile if this cell shares a full edge with the
-    // map (the row/column just outside it), open water otherwise. Cells diagonal to a
-    // map corner only touch it at a point, so they are open water.
-    private static int column(int x, int y, int xDim, int yDim) {
+    private WaterTile(BufferedImage spritesheet, int column, int gridX, int gridY, int gridZ,
+                      boolean decorative) {
+        super("water", spritesheet, column, SHEET_ROW, 0, gridX, gridY, gridZ);
+        this.decorative = decorative;
+    }
+
+    /** The sprite column for a water cell with solid blocks on the given sides. */
+    public static int shoreColumn(boolean solidN, boolean solidE, boolean solidS, boolean solidW) {
+        int mask = (solidN ? 1 : 0) | (solidE ? 2 : 0) | (solidS ? 4 : 0) | (solidW ? 8 : 0);
+        return SHORE_COLUMNS[mask];
+    }
+
+    // Picks the sprite column for decorative water: a shoreline tile if this cell shares a
+    // full edge with the map (the row/column just outside it), with the white edge on the
+    // side facing the map; open water otherwise. Cells diagonal to a map corner only touch
+    // it at a point, so they are open water.
+    private static int ringColumn(int x, int y, int xDim, int yDim) {
         boolean alongX = x >= 0 && x < xDim;
         boolean alongY = y >= 0 && y < yDim;
-        if (alongX && y == yDim) return SOUTH;
-        if (alongY && x == xDim) return EAST;
-        if (alongY && x == -1)   return WEST;
-        if (alongX && y == -1)   return NORTH;
+        if (alongX && y == yDim) return SHORE_N; // south of the map
+        if (alongY && x == xDim) return SHORE_W; // east of the map
+        if (alongY && x == -1)   return SHORE_E; // west of the map
+        if (alongX && y == -1)   return SHORE_S; // north of the map
         return OPEN;
     }
 

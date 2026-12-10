@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -74,6 +75,17 @@ public class Game implements GameContext {
     // Safety cap on how far a sinking box falls (in cells) if it never leaves the screen.
     private static final double MAX_SINK_DEPTH = 64;
 
+    // Grass auto-tiling: each `g` in a level file becomes g, g2 or g3, picked at random
+    // with these relative weights. They needn't add up to 1: each one's chance is its
+    // weight divided by the sum. The level-file codes `g2` and `g3` still place that exact
+    // tile.
+    public static final double GRASS_WEIGHT = 0.6;
+    public static final double GRASS2_WEIGHT = 0.2;
+    public static final double GRASS3_WEIGHT = 0.2;
+    // Picks the grass variants while a level is parsed. parseLevel seeds it from the level's
+    // file name, so a level gets the same grass every time it is loaded or restarted.
+    private Random grassRandom = new Random();
+
     // Every level holds this many apples; the title screen shows one apple per slot.
     public static final int APPLES_PER_LEVEL = 3;
     // Apples collected in the CURRENT attempt at the current level: reset to 0 whenever a
@@ -124,19 +136,28 @@ public class Game implements GameContext {
     private BufferedImage messageSpritesheet;
     private BufferedImage[] sporeFrames; // goal-tile particle animation, in frame order
 
-    public Game() {
+    /** A game of every level file in the levels/ directory, controlled by input. */
+    public Game(Input input) {
+        this(input, findLevelFiles());
+    }
+
+    /** A game of just the given level files, played in order, controlled by input. */
+    public Game(Input input, List<Path> levelFiles) {
         state = State.PLAYING;
         loadSprites();
 
         levels = new ArrayList<>();
         levelPaths = new ArrayList<>();
-        readLevels();
+        for (Path file : levelFiles) {
+            levels.add(parseLevel(file));
+            levelPaths.add(file);
+        }
         bestCoins = new int[levels.size()];
 
-        input = new Input();
+        this.input = input;
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 6);
         followPlayer();
     }
 
@@ -166,14 +187,46 @@ public class Game implements GameContext {
         switch (code) {
             case "e":
                 return EmptyTile.INSTANCE; // shared flyweight; its grid cell is unused
+            case "f":
+                return new EmptyTile("f1", tileSpritesheet, 8, 3, x, y, z);
+            case "f2":
+                return new EmptyTile("f2", tileSpritesheet, 9, 3, x, y, z);
+            case "f3":
+                return new EmptyTile("f3", tileSpritesheet, 10, 3, x, y, z);
             case "g":
+                return makeTile(pickGrassCode(), x, y, z);
+            case "g1":
                 return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z);
             case "dg":
                 return new ImmovableTile("dark grass", tileSpritesheet, 7, 3, x, y, z);
-            case "lg":
-                return new ImmovableTile("leafy grass", tileSpritesheet, 2, 3, x, y, z);
+            case "dg2":
+                return new ImmovableTile("dark grass2", tileSpritesheet, 0, 3, x, y, z);
+            case "dg3":
+                return new ImmovableTile("dark grass3", tileSpritesheet, 1, 3, x, y, z);
+            case "dg4":
+                return new ImmovableTile("dark grass4", tileSpritesheet, 2, 3, x, y, z);
+            case "dg5":
+                return new ImmovableTile("dark grass5", tileSpritesheet, 3, 3, x, y, z);
+            case "g2":
+                return new ImmovableTile("grass2", tileSpritesheet, 0, 2, x, y, z);
+            case "g3":
+                return new ImmovableTile("grass3", tileSpritesheet, 1, 2, x, y, z);
+            case "b":
+                return new ImmovableTile("bush", tileSpritesheet, 4, 3, x, y, z);
+            case "b2":
+                return new ImmovableTile("bush2", tileSpritesheet, 5, 3, x, y, z);
+            case "b3":
+                return new ImmovableTile("bush3", tileSpritesheet, 6, 3, x, y, z);
             case "l":
                 return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z);
+            case "l2":
+                return new ImmovableTile("log2", tileSpritesheet, 5, 4, x, y, z);
+            case "l3":
+                return new ImmovableTile("log3", tileSpritesheet, 6, 4, x, y, z);
+            case "l4":
+                return new ImmovableTile("log4", tileSpritesheet, 7, 4, x, y, z);
+            case "l5":
+                return new ImmovableTile("log5", tileSpritesheet, 8, 4, x, y, z);
             case "d":
                 return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z);
             case "d2":
@@ -187,9 +240,19 @@ public class Game implements GameContext {
             case "dd":
                 return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z);
             case "s":
-                return new ImmovableTile("stone", tileSpritesheet, 8, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z);
             case "s2":
-                return new ImmovableTile("stone2", tileSpritesheet, 10, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 7, 5, x, y, z);
+            case "s3":
+                return new ImmovableTile("stone2", tileSpritesheet, 8, 5, x, y, z);
+            case "s4":
+                return new ImmovableTile("stone", tileSpritesheet, 9, 5, x, y, z);
+            case "s5":
+                return new ImmovableTile("stone", tileSpritesheet, 10, 5, x, y, z);
+            case "s6":
+                return new ImmovableTile("stone", tileSpritesheet, 0, 6, x, y, z);
+            case "s7":
+                return new ImmovableTile("stone", tileSpritesheet, 1, 6, x, y, z);
             case "box":
                 return new BoxTile("box", tileSpritesheet, 11, 3, x, y, z);
             case "er": {
@@ -222,6 +285,19 @@ public class Game implements GameContext {
                 throw new IllegalStateException("No tile defined for code " + code
                         + " at (" + x + ", " + y + ", " + z + ")");
         }
+    }
+
+    // Picks which grass tile a `g` becomes: "g1" (plain grass), "g2" or "g3", weighted by
+    // GRASS_WEIGHT, GRASS2_WEIGHT and GRASS3_WEIGHT.
+    private String pickGrassCode() {
+        double roll = grassRandom.nextDouble() * (GRASS_WEIGHT + GRASS2_WEIGHT + GRASS3_WEIGHT);
+        if (roll < GRASS_WEIGHT) {
+            return "g1";
+        }
+        if (roll < GRASS_WEIGHT + GRASS2_WEIGHT) {
+            return "g2";
+        }
+        return "g3";
     }
 
     public void setPanel(GamePanel panel) {
@@ -398,6 +474,8 @@ public class Game implements GameContext {
                 applyGravity();
                 // Once this cell's effect has resolved, a held direction key may start the
                 // next hop, gated by the destination tile's own canEnter/enter behaviour.
+                // The input gets its per-frame update first (SimInput picks its move here).
+                input.update(dt, player.isBusy());
                 tryStartHop();
 
                 followPlayer();
@@ -511,6 +589,7 @@ public class Game implements GameContext {
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
+        input.reset();
         restNotified = false;
         holdTime = 0;
         displacedCoins.clear();
@@ -635,6 +714,7 @@ public class Game implements GameContext {
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
+        input.reset();
         followPlayer();
         levelCoins = 0;
         restNotified = false;
@@ -1181,7 +1261,8 @@ public class Game implements GameContext {
     // digits, so the number always fits in an int.)
     private static final Pattern LEVEL_FILE = Pattern.compile("level(\\d{1,9})\\.txt");
 
-    private void readLevels() {
+    // The level files in the levels/ directory, in play order.
+    private static List<Path> findLevelFiles() {
         Path dir = Paths.get("levels");
         if (!Files.isDirectory(dir)) {
             throw new IllegalStateException("levels directory does not exist: "
@@ -1202,9 +1283,8 @@ public class Game implements GameContext {
                             + levelNumber(file) + ": " + levelFiles.get(i - 1).getFileName()
                             + " and " + file.getFileName());
                 }
-                levels.add(parseLevel(file));
-                levelPaths.add(file);
             }
+            return levelFiles;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read levels directory: "
                     + dir.toAbsolutePath(), e);
@@ -1250,6 +1330,7 @@ public class Game implements GameContext {
         }
 
         Tile[][][] board = new Tile[dims[0]][dims[1]][dims[2]];
+        grassRandom = new Random(file.getFileName().toString().hashCode());
         ArrayList<Wolf> wolves = new ArrayList<>();
         ArrayList<Boar> boars = new ArrayList<>();
         // `msg` lines are placed once the whole grid is read (see parseMessage).
@@ -1307,7 +1388,42 @@ public class Game implements GameContext {
             parseMessage(file, line, dims, board);
         }
 
+        autoTileWater(board, dims);
+
         return new Level(board, start, wolves, boars);
+    }
+
+    // Auto-tiles the level's water: once the whole grid is read, each water cell is
+    // replaced by one whose sprite has a white shoreline edge on every side (north = -y,
+    // south = +y, west = -x, east = +x) where the neighbouring cell on the same z level
+    // holds a solid block. A "solid block" here is a wall that isn't water: an immovable
+    // block or a ramp. Boxes don't count, since they can be pushed away and the shoreline
+    // would be left behind. Cells off the edge of the map count as open water, matching
+    // the decorative water drawn there.
+    private void autoTileWater(Tile[][][] board, int[] dims) {
+        for (int z = 0; z < dims[2]; z++) {
+            for (int y = 0; y < dims[1]; y++) {
+                for (int x = 0; x < dims[0]; x++) {
+                    if (board[x][y][z] instanceof WaterTile) {
+                        board[x][y][z] = new WaterTile(tileSpritesheet, x, y, z,
+                                isShoreBlock(board, dims, x, y - 1, z),
+                                isShoreBlock(board, dims, x + 1, y, z),
+                                isShoreBlock(board, dims, x, y + 1, z),
+                                isShoreBlock(board, dims, x - 1, y, z));
+                    }
+                }
+            }
+        }
+    }
+
+    // True if (x,y,z) is in bounds and holds a solid block that water should draw a
+    // shoreline against (see autoTileWater).
+    private static boolean isShoreBlock(Tile[][][] board, int[] dims, int x, int y, int z) {
+        if (x < 0 || x >= dims[0] || y < 0 || y >= dims[1]) {
+            return false;
+        }
+        Tile t = board[x][y][z];
+        return t != null && t.isWall() && !(t instanceof WaterTile);
     }
 
     // Parses a level-file message line, `msg x,y,z "text" "more text" ...`, and puts a

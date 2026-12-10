@@ -144,6 +144,9 @@ public abstract class Tile implements Drawable {
     public double renderZ() {
         return gridZ;
     }
+    public boolean shouldDraw() {
+        return true;
+    }
     @Override
     public double zOrder(Game game) {
         // A tile whose render position has left its grid cell (a sliding box, a rising

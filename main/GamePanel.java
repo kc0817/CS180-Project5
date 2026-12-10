@@ -76,14 +76,26 @@ public class GamePanel extends JPanel {
     // avoid covering them. Null until the first time they are drawn.
     private Rectangle statusLabelBounds;
 
-    public GamePanel(Supervisor supervisor) {
+    // True for the panel behind the title screen, which shows a simulated game (see
+    // Supervisor): it takes no keyboard input, draws no HUD or level banner, and scales the
+    // world to cover the whole panel instead of fitting it inside black bars.
+    private final boolean background;
+
+    /**
+     * @param game       the game this panel draws
+     * @param background true for the title screen's simulated game (see {@link #background})
+     */
+    public GamePanel(Supervisor supervisor, Game game, boolean background) {
         this.supervisor = supervisor;
-        this.game = supervisor.getGame();
-        // A JPanel only receives KeyEvents when it is focusable and focused,
-        // so opt in and grab focus for the WASD controls below.
-        setFocusable(true);
-        addKeyListener(game.getInput());
-        requestFocusInWindow();
+        this.game = game;
+        this.background = background;
+        if (!background) {
+            // A JPanel only receives KeyEvents when it is focusable and focused,
+            // so opt in and grab focus for the WASD controls below.
+            setFocusable(true);
+            addKeyListener(game.getInput());
+            requestFocusInWindow();
+        }
     }
 
     /**
@@ -246,8 +258,11 @@ public class GamePanel extends JPanel {
         // scale that fits each axis is avail/(spriteTileSize*dim). Kept fractional so the
         // view fills the window exactly. Clamped above 0: a collapsed window must not
         // drive drawScale to 0, which would divide-by-zero in the panel<->grid conversions.
-        double scale = Math.min(availW / (spriteTileSize * c.getWidth()),
-                                availH / (spriteTileSize * c.getHeight()));
+        // The background panel takes the max instead, so the viewport covers the whole
+        // panel (overflowing it along one axis) and no black bars are needed.
+        double fitW = availW / (spriteTileSize * c.getWidth());
+        double fitH = availH / (spriteTileSize * c.getHeight());
+        double scale = background ? Math.max(fitW, fitH) : Math.min(fitW, fitH);
         drawScale = Math.max(0.1, scale);
 
         // calculating screen properties for which game will be drawn
@@ -307,7 +322,7 @@ public class GamePanel extends JPanel {
         Player player = game.getPlayer();
         ArrayList<Drawable> drawables = new ArrayList<>();
         game.forEachTile(t -> {
-            if (!(t instanceof EmptyTile))
+            if (t.shouldDraw())
                 drawables.add(t);
         });
         addWater(drawables, c);
@@ -353,7 +368,9 @@ public class GamePanel extends JPanel {
         // g2.drawPolygon(px, py, 4);
 
         g2.setColor(Color.black);
-        if (game.getInput().drawBlackBars) {
+        if (background) {
+            // The world covers the whole panel: no bars or outline.
+        } else if (game.getInput().drawBlackBars) {
             g2.fillRect(0, 0, left, getHeight());
             g2.fillRect(0, 0, getWidth(), top);
             g2.fillRect(0, screenHeight + top, getWidth(), top);
@@ -372,7 +389,7 @@ public class GamePanel extends JPanel {
         // HUD status labels (coin count + level) drawn over the world and the wipe, the
         // same way the overlaid Home button paints on top of this panel's output. Skipped
         // during a restart wipe (along with the buttons) so the transition is just black.
-        if (!game.restarting()) {
+        if (!game.restarting() && !background) {
             drawStatusLabels(g2);
         }
     }
@@ -525,7 +542,9 @@ public class GamePanel extends JPanel {
                 } else {
                     alpha = 1.0;                                // full hold
                 }
-                drawRestartText(g, "Level " + (game.curLevel() + 1), alpha, W, H);
+                if (!background) {
+                    drawRestartText(g, "Level " + (game.curLevel() + 1), alpha, W, H);
+                }
             } else {
                 // Phase 3: left edge sweeps 0 -> W, shrinking the panel from the left.
                 double p = clamp01((t - holdEnd) / restartLerpTime);

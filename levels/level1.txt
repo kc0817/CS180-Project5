@@ -10,16 +10,16 @@ d     d     d     d     dl    dd   d
 
 g     er    e     e     e     g     g
 g     e     e     e     g     g     sr
-g     e     e     e     s     e     e
-g     box   e     e     s     e     e
-g     e     e     e     s     box   e
+g     e     e     e     s3    e     e
+g     box   e     e     s3    e     e
+g     e     e     e     s3    box   e
 g     e     g     g     er    e     e
 
 e     e     e     e     e     e     e
 e     e     e     e     e     e     e
 e     e     e     e     nr    e     e
-e     e     e     e     s     e     e
-e     e     e     e     s     c     e
+e     e     e     e     s3    e     e
+e     e     e     e     s3    c     e
 e     c     e     e     e     e     e
 
 e     e     e     e     e     e     e
