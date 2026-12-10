@@ -12,12 +12,14 @@ import javax.swing.JPanel;
 import misc.Vector2;
 import misc.Drawable;
 import tiles.EmptyTile;
+import tiles.MessageTile;
 import tiles.WaterTile;
 import entities.Boar;
 import entities.Wolf;
 
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.awt.AlphaComposite;
 import java.awt.Composite;
 import java.awt.Font;
@@ -65,6 +67,9 @@ public class GamePanel extends JPanel {
     // button height, the coin sprite square, and the label font size all equal this so the
     // three read as one aligned, crisp row. Recomputed every paint (drawScale changes).
     private int hudRowHeight = 16;
+    // Where the HUD status labels (coins + level) were last drawn, so message bubbles can
+    // avoid covering them. Null until the first time they are drawn.
+    private Rectangle statusLabelBounds;
 
     public GamePanel(Supervisor supervisor) {
         this.supervisor = supervisor;
@@ -124,6 +129,9 @@ public class GamePanel extends JPanel {
      * Installs the font used to draw the HUD status labels. Kept out of the constructor so
      * the Supervisor can load and derive the TTF once, then hand the sized font to the panel.
      */
+    public Font getUIFont() {
+        return uiFont;
+    }
     public void setUIFont(Font uiFont) {
         this.uiFont = uiFont;
     }
@@ -174,6 +182,19 @@ public class GamePanel extends JPanel {
         double j = 1/256. * (-8 * arg.x + 16 * arg.y) + c.getY();
 
         return new double[] {i, j};
+    }
+
+    /**
+     * True if `r` (panel px) overlaps a visible HUD element: the Home, Restart or Pause
+     * button, or the status labels at the top-right.
+     */
+    public boolean overlapsHud(Rectangle r) {
+        for (JButton b : new JButton[] {homeButton, restartButton, pauseButton}) {
+            if (b != null && b.isVisible() && b.getBounds().intersects(r)) {
+                return true;
+            }
+        }
+        return statusLabelBounds != null && !game.restarting() && statusLabelBounds.intersects(r);
     }
 
     public int left() {
@@ -294,6 +315,13 @@ public class GamePanel extends JPanel {
 
         for (Drawable d : drawables) {
             d.draw(g, game);
+        }
+        // Message bubbles go over the whole world, so no tile in front of the player
+        // (drawn later in depth order) can cover one.
+        for (Drawable d : drawables) {
+            if (d instanceof MessageTile m) {
+                m.drawBubble(g, game);
+            }
         }
 
         Graphics2D g2 = (Graphics2D)g;
@@ -429,6 +457,8 @@ public class GamePanel extends JPanel {
 
             // Vertically centre the text baselines on the sprite's mid-line so the whole
             // group reads as a single aligned row.
+            statusLabelBounds = new Rectangle(coinsX, groupTop, rightAnchor - coinsX, rowH);
+
             int midY = groupTop + rowH / 2;
             int baseline = midY - fm.getHeight() / 2 + fm.getAscent();
 

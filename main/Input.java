@@ -7,6 +7,8 @@ public class Input implements KeyListener {
     public int dy;
     public int dz;
     public boolean drawBlackBars = true;
+    // True while E (the interact key, e.g. reading a message tile) is held.
+    public boolean eDown;
 
     // --- WASD keyboard controls -------------------------------------------
     // The player can only move along grid lines, so only ONE of dx/dy may be
@@ -49,11 +51,11 @@ public class Input implements KeyListener {
                 up = false;
                 down = false;
                 break;
-            case KeyEvent.VK_E:
-                dz = 1;
-                break;
             case KeyEvent.VK_Q:
                 dz = -1;
+                break;
+            case KeyEvent.VK_E:
+                eDown = true;
                 break;
             default:
                 return; // ignore other keys
@@ -76,11 +78,11 @@ public class Input implements KeyListener {
             case KeyEvent.VK_D:
                 right = false;
                 break;
-            case KeyEvent.VK_E:
-                dz = 0;
-                break;
             case KeyEvent.VK_Q:
                 dz = 0;
+                break;
+            case KeyEvent.VK_E:
+                eDown = false;
                 break;
             case KeyEvent.VK_T:
                 drawBlackBars = true;

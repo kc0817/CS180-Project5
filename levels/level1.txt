@@ -1,30 +1,32 @@
-6 6 4
+7 6 4
 3 0 1
 
-du    d     d     d     d     d
-d     d     d     d     d     d
-d     d     d     d     du    d
-d     d     d     d     d     d
-d     d     d     d     d     d
-d     d     d     d     dl    dd
+msg 2,0,1 "Those flowers look yummy.\nToo bad I can't jump."
+msg 0,3,2 "How can I cross that gap?\nMaybe if I push that crate..."
+du    d     d     d     d     d    d
+d     d     d     d     d     d    d
+d     d     d     d     du    d    d
+d     d     d     d     d     d    d
+d     d     d     d     d     d    d
+d     d     d     d     dl    dd   d
 
-e     e     e     e     g     g
-nr    e     e     g     g     sr
-g     e     s     s     e     e
-g     box   s     s     e     e
-g     e     s     s     box   e
-g     e     g     er    e     e
+g     er    e     e     e     g     g
+g     e     e     e     g     g     sr
+g     e     e     e     s     e     e
+g     box   e     e     s     e     e
+g     e     e     e     s     box   e
+g     e     g     g     er    e     e
 
-e     e     e     e     e     e
-e     e     e     e     e     e
-e     e     e     nr    e     e
-e     e     e     s     e     e
-e     e     e     s     c     e
-e     c     e     e     e     e
+e     e     e     e     e     e     e
+e     e     e     e     e     e     e
+e     e     e     e     nr    e     e
+e     e     e     e     s     e     e
+e     e     e     e     s     c     e
+e     c     e     e     e     e     e
 
-e     e     e     e     e     e
-e     e     e     e     e     e
-e     e     e     e     e     e
-e     e     e     c     e     e
-e     e     e     goal  e     e
-e     e     e     e     e     e
+e     e     e     e     e     e     e
+e     e     e     e     e     e     e
+e     e     e     e     e     e     e
+e     e     e     e     c     e     e
+e     e     e     e     goal  e     e
+e     e     e     e     e     e     e

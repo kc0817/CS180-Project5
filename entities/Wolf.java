@@ -43,8 +43,9 @@ public class Wolf implements Drawable {
     //   IDLE: looping, standing still.        WALK: looping, while stepping a cell.
     //   HOWL: plays once after finishing a square on first spotting the player.
     //   BITE: plays once, starting with a step into the player's old or new cell.
+    //   DEATH: plays once when a boar runs the wolf over; Game then removes the wolf.
     // HOWL and BITE return to IDLE after their last frame, unless the player moves first
-    // (the wolf's next turn interrupts them).
+    // (the wolf's next turn interrupts them). DEATH holds its last frame instead.
     public enum State {
         IDLE_W,
         IDLE_N,
@@ -61,7 +62,11 @@ public class Wolf implements Drawable {
         BITE_W,
         BITE_N,
         BITE_E,
-        BITE_S
+        BITE_S,
+        DEATH_W,
+        DEATH_N,
+        DEATH_E,
+        DEATH_S
     }
     private State state;
     private int frameNum;
@@ -87,12 +92,16 @@ public class Wolf implements Drawable {
     // other's cell): they pass through each other, so it counts as a hit at the midpoint.
     private boolean swapHit;
 
-    // Crushed by a falling box: the wolf plays the player's death fall (Player.deathXOff /
-    // deathYOff, in screen space) from where it was hit, takes no part in the game while
-    // falling (no turns, no hits, claims no cells), and Game removes it once it has
-    // dropped out of the bottom of the panel.
+    // Out of the game: it takes no turns, hits nothing and claims no cells, and Game
+    // removes it once deathFinished(). Crushed by a falling box, the wolf plays the
+    // player's death fall (Player.deathXOff / deathYOff, in screen space) from where it
+    // was hit, and is removed once it has dropped out of the bottom of the panel.
+    // Trampled by a boar, it plays its DEATH animation where it stands instead, and is
+    // removed once that has played.
     private boolean dying;
     private double deathT;
+    private boolean trampled;
+    private boolean deathAnimDone;
 
     // Where the player will be once the current turn's moves finish (the playerTo of the
     // last takeTurn), checked for line of sight when the wolf finishes a square.
@@ -135,6 +144,10 @@ public class Wolf implements Drawable {
         numAnimationFramesMap.put(State.BITE_N, 7);
         numAnimationFramesMap.put(State.BITE_E, 7);
         numAnimationFramesMap.put(State.BITE_S, 7);
+        numAnimationFramesMap.put(State.DEATH_W, 12);
+        numAnimationFramesMap.put(State.DEATH_N, 12);
+        numAnimationFramesMap.put(State.DEATH_E, 12);
+        numAnimationFramesMap.put(State.DEATH_S, 12);
         
         
         sourceX = this.gridX = gridX;
@@ -174,6 +187,12 @@ public class Wolf implements Drawable {
             animationMap.put(State.BITE_E, strip(bite, 1, 8, 15));
             animationMap.put(State.BITE_W, strip(bite, 2, 8, 15));
             animationMap.put(State.BITE_N, strip(bite, 3, 8, 15));
+
+            BufferedImage death = ImageIO.read(new File(wolfPath + "wolf-death.png"));
+            animationMap.put(State.DEATH_S, strip(death, 0));
+            animationMap.put(State.DEATH_E, strip(death, 1));
+            animationMap.put(State.DEATH_W, strip(death, 2));
+            animationMap.put(State.DEATH_N, strip(death, 3));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read wolf spritesheets: assets/wolf/", e);
         }
@@ -389,14 +408,17 @@ public class Wolf implements Drawable {
 
     // Steps the animation one frame every ANIMATION_DT. Idle and walk loop. Howl and bite
     // play once: after showing their last frame they switch to idle (a bite that is
-    // somehow still mid-step holds its last frame until the step ends).
+    // somehow still mid-step holds its last frame until the step ends). Death plays once
+    // and holds its last frame, marking the wolf ready for removal.
     private void updateAnimationState() {
         timeSinceLastFrameUpdate += game.getDt();
         if (timeSinceLastFrameUpdate > GamePanel.ANIMATION_DT) {
             timeSinceLastFrameUpdate -= GamePanel.ANIMATION_DT;
             int frames = numAnimationFramesMap.get(state);
             if (isOneShot(state) && frameNum == frames - 1) {
-                if (!moving) {
+                if (isDeath(state)) {
+                    deathAnimDone = true;
+                } else if (!moving) {
                     setState(faced("IDLE"));
                 }
             } else {
@@ -455,7 +477,7 @@ public class Wolf implements Drawable {
                 return false;
             }
         }
-        return game.boarAt(x, y, gridZ) != null;
+        return game.boarAt(x, y, gridZ) == null;
     }
 
     // True if this wolf is standing in (x,y,z) or moving into it this turn. No other wolf
@@ -477,15 +499,34 @@ public class Wolf implements Drawable {
         swapHit = false;
     }
 
+    /**
+     * Run over by a boar: the wolf leaves the game and plays its death animation where it
+     * is drawn (mid-step if it was moving), facing the way it was.
+     */
+    public void trample() {
+        if (dying) {
+            return;
+        }
+        dying = true;
+        trampled = true;
+        moving = false;
+        swapHit = false;
+        setState(faced("DEATH"));
+    }
+
     public boolean isDying() {
         return dying;
     }
 
-    // True once the death fall has carried the sprite a full tile below the panel's bottom
-    // edge (the same test Game uses to end the player's death fall).
+    // True once the wolf can be removed: a trampled wolf's death animation has played; a
+    // crushed wolf's death fall has carried the sprite a full tile below the panel's
+    // bottom edge (the same test Game uses to end the player's death fall).
     public boolean deathFinished() {
         if (!dying) {
             return false;
+        }
+        if (trampled) {
+            return deathAnimDone;
         }
         int[] screen = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
         return screen[1] + Player.deathYOff(deathT)
@@ -527,7 +568,7 @@ public class Wolf implements Drawable {
         // top-left in a spriteTileSize-tall cell), then draw at native aspect ratio.
         int drawX = screen[0] + drawXOffset();
         int drawY = screen[1] + drawYOffset();
-        if (dying) {
+        if (dying && !trampled) {
             drawX += Player.deathXOff(deathT);
             drawY += Player.deathYOff(deathT);
         }
@@ -616,7 +657,7 @@ public class Wolf implements Drawable {
             timeSinceLastFrameUpdate = 0;
         }
     }
-    // The state with the given action ("IDLE", "WALK", "HOWL" or "BITE") and the wolf's
+    // The state with the given action ("IDLE", "WALK", "HOWL", "BITE" or "DEATH") and the wolf's
     // current facing.
     private State faced(String action) {
         String name = state.name();
@@ -625,9 +666,13 @@ public class Wolf implements Drawable {
     private static boolean isBite(State state) {
         return state.name().startsWith("BITE_");
     }
-    // Howl and bite play once and then return to idle; idle and walk loop.
+    private static boolean isDeath(State state) {
+        return state.name().startsWith("DEATH_");
+    }
+    // Howl, bite and death play once (howl and bite then return to idle); idle and walk
+    // loop.
     private static boolean isOneShot(State state) {
-        return isBite(state) || state.name().startsWith("HOWL_");
+        return isBite(state) || isDeath(state) || state.name().startsWith("HOWL_");
     }
     // The step the wolf is taking in `state`: its facing while walking or biting, {0, 0}
     // while idle or howling.

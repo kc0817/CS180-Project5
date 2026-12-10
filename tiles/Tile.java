@@ -121,6 +121,10 @@ public abstract class Tile implements Drawable {
     public void onArrive(GameContext ctx) {
         // Default: nothing happens when the player comes to rest here.
     }
+    /** The player has just started a move (hop, push, climb, descent or fall) OUT of my cell. */
+    public void onExit(GameContext ctx) {
+        // Default: nothing happens when the player leaves.
+    }
 
     // --- Per-frame tick for animated tiles (sliding blocks, rising coins). ---
     // Game calls update on every tile in its live-animation lists each frame; the

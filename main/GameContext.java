@@ -26,6 +26,7 @@ public interface GameContext {
     // --- Read-only world handles ---
     Level level();
     Player player();
+    Input input();
     Camera camera();
     GamePanel panel();
 

@@ -251,13 +251,13 @@ public class Boar implements Drawable {
     }
 
     // A cell the boar may step into: open, not a ramp, with solid ground beneath, not the
-    // landing cell of a box mid-push, and not claimed by a wolf or another boar.
+    // landing cell of a box mid-push, and not claimed by another boar. A wolf doesn't
+    // block it: the boar runs the wolf over (see tramples).
     // (isSolidAt treats off-board cells as solid, so those are ruled out too.)
     public boolean canMove(int x, int y) {
         if (game.isSolidAt(x, y, gridZ) || game.isWallAt(x, y, gridZ)
                 || !game.isSolidAt(x, y, gridZ - 1)
-                || game.isBoxHeadingTo(x, y, gridZ)
-                || game.isWolfAt(x, y, gridZ)) {
+                || game.isBoxHeadingTo(x, y, gridZ)) {
             return false;
         }
         for (Boar other : game.level().getBoars()) {
@@ -294,6 +294,16 @@ public class Boar implements Drawable {
         Player p = game.player();
         return !moving && !p.isBusy()
                 && gridX == p.getGridX() && gridY == p.getGridY() && gridZ == p.getGridZ();
+    }
+
+    // True if this boar runs over wolf `w`: it is past the midpoint of a step into the
+    // cell where the wolf will be once this turn's moves finish (the wolf standing there,
+    // or walking into it too). A wolf walking out of that cell escapes.
+    public boolean tramples(Wolf w) {
+        if (dying || !moving || moveT < 0.5) {
+            return false;
+        }
+        return w.endsTurnAt(endX, endY, gridZ);
     }
 
     // True if this boar stands in (x,y,z) once the current turn's moves finish: its

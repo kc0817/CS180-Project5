@@ -1,0 +1,31 @@
+8 8 3
+0 0 1
+
+boar 1 0,2 3,2
+boar 1 4,3 4,7
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+
+e    e    e    e    g    g    g    g
+e    e    e    e    g    g    g    g
+e    e    e    e    g    g    g    g
+e    e    e    e    e    e    box  c
+e    c    e    wolf e    e    e    e
+e    e    box  e    e    e    e    e
+e    box  box  e    e    e    er   e
+e    e    e    e    e    e    e    e
+
+e    e    e    e    goal e    e    c
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e

@@ -19,6 +19,7 @@ import tiles.CoinTile;
 import tiles.EmptyTile;
 import tiles.GoalTile;
 import tiles.ImmovableTile;
+import tiles.MessageTile;
 import tiles.BoxTile;
 import tiles.RampTile;
 import tiles.Tile;
@@ -86,6 +87,8 @@ public class Game implements GameContext {
 
     private BufferedImage tileSpritesheet;
     private BufferedImage coinSpritesheet;
+    private BufferedImage messageSpritesheet;
+    private BufferedImage[] sporeFrames; // goal-tile particle animation, in frame order
 
     public Game() {
         state = State.PLAYING;
@@ -110,6 +113,11 @@ public class Game implements GameContext {
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
             coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
+            messageSpritesheet = ImageIO.read(new File("assets/misc/message.png"));
+            sporeFrames = new BufferedImage[40];
+            for (int i = 0; i < sporeFrames.length; i++) {
+                sporeFrames[i] = ImageIO.read(new File(String.format("assets/Spores/Spores_%03d.png", i)));
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read a spritesheet", e);
         }
@@ -171,7 +179,7 @@ public class Game implements GameContext {
             case "c":
                 return new CoinTile("coin", coinSpritesheet, 0, 0, 8, x, y, z);
             case "goal":
-                return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z);
+                return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z, sporeFrames);
             default:
                 throw new IllegalStateException("No tile defined for code " + code
                         + " at (" + x + ", " + y + ", " + z + ")");
@@ -190,6 +198,10 @@ public class Game implements GameContext {
     }
 
     public Input getInput() {
+        return input;
+    }
+    @Override
+    public Input input() {
         return input;
     }
 
@@ -293,12 +305,19 @@ public class Game implements GameContext {
                 }
                 for (Boar b : level().getBoars()) {
                     b.update();
+                    // A boar running into a wolf kills it.
+                    for (Wolf w : level().getWolves()) {
+                        if (b.tramples(w)) {
+                            w.trample();
+                        }
+                    }
                     if (b.hitPlayer()) {
                         enterPlayerDeathState();
                         break;
                     }
                 }
-                // A wolf or boar crushed by a box is removed once its death fall leaves the screen.
+                // A dead wolf or boar is removed once its death plays out (a crushed one's
+                // fall leaves the screen; a trampled wolf's death animation ends).
                 level().getWolves().removeIf(Wolf::deathFinished);
                 level().getBoars().removeIf(Boar::deathFinished);
                 // A death this frame flipped us to PLAYER_DYING; skip the rest of the live
@@ -581,6 +600,10 @@ public class Game implements GameContext {
         // descent) gives every wolf and boar one turn, animated alongside the player's move.
         // Gravity falls are not turns: applyGravity starts those, not this.
         if (player.isBusy()) {
+            // The player is leaving its cell: let that tile react (e.g. a message hides),
+            // and re-arm the arrival hook for wherever this move ends.
+            tileAt(from[0], from[1], from[2]).onExit(this);
+            restNotified = false;
             int[] to = player.getDestination();
             for (Wolf w : level().getWolves()) {
                 w.takeTurn(from, to);
@@ -617,6 +640,14 @@ public class Game implements GameContext {
         // its column. That ramp is NOT the tile at (tx,ty,tz) (which is the open cell
         // above the ramp), so it cannot decide this move itself.
         if (tryStartDescent(tx, ty, gx, gy)) {
+            return;
+        }
+        // The cell directly above a ramp may only be entered from the ramp's top side,
+        // i.e. moving opposite the ramp's teleport offset (the way a descent walks back
+        // down it). From any other side the move is refused. Ramps aren't solid, so
+        // otherwise the player would hop over the ramp and drop into it.
+        if (tz > 0 && tileAt(tx, ty, tz - 1) instanceof RampTile ramp
+                && (gx != -ramp.getTeleportXOff() || gy != -ramp.getTeleportYOff())) {
             return;
         }
         Tile target = tileAt(tx, ty, tz);
@@ -811,6 +842,9 @@ public class Game implements GameContext {
             if (isSolidAt(gx, gy, k)) {
                 int drop = player.getGridZ() - (k + 1);
                 if (drop > 0) {
+                    // Falling out of the cell counts as leaving it.
+                    tileAt(gx, gy, player.getGridZ()).onExit(this);
+                    restNotified = false;
                     player.startFall(drop);
                 }
                 return;
@@ -1003,10 +1037,13 @@ public class Game implements GameContext {
         Tile[][][] board = new Tile[dims[0]][dims[1]][dims[2]];
         ArrayList<Wolf> wolves = new ArrayList<>();
         ArrayList<Boar> boars = new ArrayList<>();
+        // `msg` lines are placed once the whole grid is read (see parseMessage).
+        ArrayList<String> messageLines = new ArrayList<>();
         int currentZ = 0;
         int currentY = 0;
         // Layout: index 0 = dims, 1 = start, 2 = blank separator, 3 = first data row.
-        // After the z-layers, each line `boar <z> x,y x,y ...` adds a patrolling boar.
+        // After the z-layers, each line `boar <z> x,y x,y ...` adds a patrolling boar, and
+        // each line `msg x,y,z "text" "more text" ...` puts a message tile at (x,y,z).
         for (int i = 3; i < lines.size(); i++) {
             String line = lines.get(i);
             if (line.trim().isEmpty()) {
@@ -1014,8 +1051,13 @@ public class Game implements GameContext {
                 currentZ++;
                 continue;
             }
-            if (line.trim().split("\\s+")[0].equals("boar")) {
+            String first = line.trim().split("\\s+")[0];
+            if (first.equals("boar")) {
                 boars.add(parseBoar(file, line, dims));
+                continue;
+            }
+            if (first.equals("msg")) {
+                messageLines.add(line);
                 continue;
             }
             if (currentZ >= dims[2]) {
@@ -1044,7 +1086,91 @@ public class Game implements GameContext {
             currentY++;
         }
 
+        // Placed after the grid so a msg line's cell is already filled in, wherever in the
+        // file the line appears.
+        for (String line : messageLines) {
+            parseMessage(file, line, dims, board);
+        }
+
         return new Level(board, start, wolves, boars);
+    }
+
+    // Parses a level-file message line, `msg x,y,z "text" "more text" ...`, and puts a
+    // MessageTile holding those strings (one entry per quoted string) at (x,y,z). Inside a
+    // string, \n starts a new line, \" is a literal quote and \\ a literal backslash. The cell must be empty
+    // (`e`) in the grid: anything else there is an error, so a message never silently
+    // replaces a tile.
+    private void parseMessage(Path file, String line, int[] dims, Tile[][][] board) {
+        String where = "Level file " + file.toAbsolutePath() + " msg line \"" + line.trim() + "\"";
+        String rest = line.trim().substring("msg".length()).trim();
+
+        // The x,y,z cell: everything up to the first whitespace.
+        int space = 0;
+        while (space < rest.length() && !Character.isWhitespace(rest.charAt(space))) {
+            space++;
+        }
+        String[] xyz = rest.substring(0, space).split(",");
+        if (xyz.length != 3) {
+            throw new IllegalStateException(where + ": expected `msg x,y,z \"text\" ...`");
+        }
+        int x, y, z;
+        try {
+            x = Integer.parseInt(xyz[0]);
+            y = Integer.parseInt(xyz[1]);
+            z = Integer.parseInt(xyz[2]);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(where + ": coordinates must be integers");
+        }
+        if (x < 0 || x >= dims[0] || y < 0 || y >= dims[1] || z < 0 || z >= dims[2]) {
+            throw new IllegalStateException(where + ": cell " + x + "," + y + "," + z
+                    + " is outside the level");
+        }
+
+        // The quoted strings.
+        ArrayList<String> text = new ArrayList<>();
+        int i = space;
+        while (true) {
+            while (i < rest.length() && Character.isWhitespace(rest.charAt(i))) {
+                i++;
+            }
+            if (i >= rest.length()) {
+                break;
+            }
+            if (rest.charAt(i) != '"') {
+                throw new IllegalStateException(where + ": text must be in double quotes");
+            }
+            StringBuilder sb = new StringBuilder();
+            i++;
+            boolean closed = false;
+            while (i < rest.length()) {
+                char c = rest.charAt(i++);
+                if (c == '\\' && i < rest.length()) {
+                    char escaped = rest.charAt(i++);
+                    sb.append(escaped == 'n' ? '\n' : escaped);
+                } else if (c == '"') {
+                    closed = true;
+                    break;
+                } else {
+                    sb.append(c);
+                }
+            }
+            if (!closed) {
+                throw new IllegalStateException(where + ": missing closing quote");
+            }
+            text.add(sb.toString());
+        }
+        if (text.isEmpty()) {
+            throw new IllegalStateException(where + ": needs at least one quoted message");
+        }
+
+        // Safety interlock: only an empty cell may hold a message.
+        Tile existing = board[x][y][z];
+        if (!(existing instanceof EmptyTile)) {
+            throw new IllegalStateException(where + ": cell " + x + "," + y + "," + z
+                    + " already holds " + (existing == null ? "nothing (row missing)" : existing.name())
+                    + "; a message needs an empty (e) cell");
+        }
+        board[x][y][z] = new MessageTile(messageSpritesheet, text, x, y, z);
     }
 
     // Parses a level-file boar line, `boar <z> x,y x,y ...`: the layer the boar walks on,
