@@ -9,6 +9,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
@@ -971,6 +973,11 @@ public class Game implements GameContext {
     }
 
     // --- Level loading ---
+    // A level file's name: "level" + its number + ".txt", e.g. level3.txt. Levels are
+    // played in order of that number; any other file in levels/ is ignored. (At most 9
+    // digits, so the number always fits in an int.)
+    private static final Pattern LEVEL_FILE = Pattern.compile("level(\\d{1,9})\\.txt");
+
     private void readLevels() {
         Path dir = Paths.get("levels");
         if (!Files.isDirectory(dir)) {
@@ -980,13 +987,20 @@ public class Game implements GameContext {
         try (Stream<Path> files = Files.list(dir)) {
             List<Path> levelFiles = files
                     .filter(Files::isRegularFile)
+                    .filter(f -> levelNumber(f) >= 0)
                     .sorted(Comparator.comparingInt(Game::levelNumber))
                     .toList();
-            for (Path file : levelFiles) {
-                if (file.getFileName().toString().startsWith("level")) {
-                    levels.add(parseLevel(file));
-                    levelPaths.add(file);
+            for (int i = 0; i < levelFiles.size(); i++) {
+                Path file = levelFiles.get(i);
+                // Two names for one number (level3.txt and level03.txt) would leave
+                // their order up to chance.
+                if (i > 0 && levelNumber(file) == levelNumber(levelFiles.get(i - 1))) {
+                    throw new IllegalStateException("Two level files have number "
+                            + levelNumber(file) + ": " + levelFiles.get(i - 1).getFileName()
+                            + " and " + file.getFileName());
                 }
+                levels.add(parseLevel(file));
+                levelPaths.add(file);
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read levels directory: "
@@ -994,13 +1008,11 @@ public class Game implements GameContext {
         }
     }
 
+    // The number in a level file's name (3 for level3.txt), or -1 if the name isn't
+    // "level<n>.txt".
     private static int levelNumber(Path file) {
-        String name = file.getFileName().toString();
-        try {
-            return Integer.parseInt(name.substring(5, name.length() - 4));
-        } catch (NumberFormatException e) {
-            return 1000;
-        }
+        Matcher m = LEVEL_FILE.matcher(file.getFileName().toString());
+        return m.matches() ? Integer.parseInt(m.group(1)) : -1;
     }
 
     // Parses a single level file into a Level whose board is a grid of Tile objects.
