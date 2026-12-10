@@ -129,7 +129,7 @@ public class Game implements GameContext {
         input = new Input();
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 5);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 10, 5);
         followPlayer();
     }
 

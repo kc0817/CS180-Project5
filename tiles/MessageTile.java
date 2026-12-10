@@ -286,12 +286,11 @@ public class MessageTile extends Tile {
     // True if bubble `b`, with a center `w` screen px wide, lies wholly inside the drawn
     // game area without covering any of the HUD.
     private boolean fits(GameContext ctx, int b, int w) {
-        int s = GamePanel.drawScale;
         GamePanel panel = ctx.panel();
         int[] x = bubbleEdges(ctx, b, w);
         int top = bubbleTop(ctx, b);
-        int y0 = top + (b == DOWN ? DOWN_FIRST_ROW : UP_FIRST_ROW) * s;
-        int y1 = top + (b == DOWN ? DOWN_END_ROW : UP_END_ROW) * s;
+        int y0 = top + GamePanel.px(b == DOWN ? DOWN_FIRST_ROW : UP_FIRST_ROW);
+        int y1 = top + GamePanel.px(b == DOWN ? DOWN_END_ROW : UP_END_ROW);
         Rectangle r = new Rectangle(x[0], y0, x[1] - x[0], y1 - y0);
         Rectangle area = new Rectangle(panel.left(), panel.top(), panel.screenWidth(), panel.screenHeight());
         return area.contains(r) && !panel.overlapsHud(r);
@@ -300,24 +299,24 @@ public class MessageTile extends Tile {
     // The screen y of bubble `b`'s sprite top.
     private int bubbleTop(GameContext ctx, int b) {
         int[] screen = ctx.panel().spriteGridCoordsToPanelCoords(ctx.camera(), gridX, gridY, gridZ);
-        return screen[1] + (b == DOWN ? DOWN_Y_OFFSET : yOffset) * GamePanel.drawScale;
+        return screen[1] + GamePanel.px(b == DOWN ? DOWN_Y_OFFSET : yOffset);
     }
 
     // The screen x of the left cap's piece for bubble `b` with a center `w` screen px
     // wide. The tail tip is at the tile's x plus xOffset (upward) or DOWN_X_OFFSET
     // (downward); the cap with the tail stays there and the bubble opens away from it.
     private int leftCapX(GameContext ctx, int b, int w) {
-        int s = GamePanel.drawScale;
         int[] screen = ctx.panel().spriteGridCoordsToPanelCoords(ctx.camera(), gridX, gridY, gridZ);
-        int tailX = screen[0] + ((b == DOWN ? DOWN_X_OFFSET : xOffset) + LEFT_OPEN_TAIL) * s;
-        return b == UP_LEFT ? tailX - LEFT_OPEN_TAIL * s - w - 32 * s : tailX - RIGHT_OPEN_TAIL * s;
+        int tailX = screen[0] + GamePanel.px((b == DOWN ? DOWN_X_OFFSET : xOffset) + LEFT_OPEN_TAIL);
+        return b == UP_LEFT ? tailX - GamePanel.px(LEFT_OPEN_TAIL) - w - GamePanel.spriteSpan(32)
+                : tailX - GamePanel.px(RIGHT_OPEN_TAIL);
     }
 
     // The screen x of bubble `b`'s leftmost and (exclusive) rightmost border pixels.
     private int[] bubbleEdges(GameContext ctx, int b, int w) {
-        int s = GamePanel.drawScale;
         int x = leftCapX(ctx, b, w);
-        return new int[] {x + LEFT_CAP_EDGE * s, x + (64 + RIGHT_CAP_EDGE + 1) * s + w};
+        return new int[] {x + GamePanel.px(LEFT_CAP_EDGE),
+                x + 2 * GamePanel.spriteSpan(32) + w + GamePanel.px(RIGHT_CAP_EDGE + 1)};
     }
 
     // Starts the bubble lerping from wherever it is now to `width` (sprite px).
@@ -409,8 +408,8 @@ public class MessageTile extends Tile {
 
     // Draws the bubble and its text with whatever composite `g` already has.
     private void drawBubbleBody(Graphics g, GameContext ctx) {
-        int s = GamePanel.drawScale;
-        int piece = 32 * s;
+        double s = GamePanel.drawScale;
+        int piece = GamePanel.spriteSpan(32);
         int top = bubbleTop(ctx, bubble);
 
         // Left cap, stretched center, right cap; the cap with the tail stays at the tile.
@@ -424,8 +423,8 @@ public class MessageTile extends Tile {
         }
         g.drawImage(right[d], rightX, top, piece, piece, ctx.panel());
 
-        int insideLeft = centerX - LEFT_CAP_INSIDE * s;
-        int insideRight = rightX + RIGHT_CAP_INSIDE * s;
+        int insideLeft = centerX - GamePanel.px(LEFT_CAP_INSIDE);
+        int insideRight = rightX + GamePanel.px(RIGHT_CAP_INSIDE);
         if (state == State.TEXT) {
             drawLines(g, ctx, lines(page), insideLeft, insideRight, top, INTERIOR_TOP, TEXT_AREA_HEIGHT);
             drawHint(g, ctx, insideRight, top);
@@ -438,13 +437,13 @@ public class MessageTile extends Tile {
     // snapped to whole sprite pixels like the message text.
     private void drawHint(Graphics g, GameContext ctx, int insideRight, int top) {
         Graphics2D g2 = (Graphics2D) g;
-        int s = GamePanel.drawScale;
+        double s = GamePanel.drawScale;
         Font f = sizedFont(ctx, HINT_SIZE);
         Rectangle2D ink = f.createGlyphVector(g2.getFontRenderContext(), HINT).getVisualBounds();
         double x = insideRight - HINT_MARGIN * s - ink.getMaxX();
         double y = top + HINT_INK_BOTTOM * s - ink.getMaxY();
-        int px = insideRight - (int) Math.ceil((insideRight - x) / s) * s;
-        int py = top + (int) Math.floor((y - top) / s) * s;
+        int px = insideRight - (int) Math.round(Math.ceil((insideRight - x) / s) * s);
+        int py = top + (int) Math.round(Math.floor((y - top) / s) * s);
 
         Font prevFont = g.getFont();
         Color prevColor = g.getColor();
@@ -464,7 +463,7 @@ public class MessageTile extends Tile {
     private void drawLines(Graphics g, GameContext ctx, String[] ls, int insideLeft, int insideRight, int top,
             int areaTop, int areaHeight) {
         Graphics2D g2 = (Graphics2D) g;
-        int s = GamePanel.drawScale;
+        double s = GamePanel.drawScale;
         Font f = font(ctx, ls.length);
         FontRenderContext frc = g2.getFontRenderContext();
         int lineH = f.getSize();
@@ -498,8 +497,8 @@ public class MessageTile extends Tile {
             }
             double x = midX - (ink[i].getX() + ink[i].getWidth() / 2);
             double y = firstBaseline + i * lineH;
-            int px = insideLeft + (int) Math.round((x - insideLeft) / s) * s;
-            int py = top + (int) Math.round((y - top) / s) * s;
+            int px = insideLeft + (int) Math.round(Math.round((x - insideLeft) / s) * s);
+            int py = top + (int) Math.round(Math.round((y - top) / s) * s);
             g.drawString(ls[i], px, py);
         }
         g.setFont(prevFont);

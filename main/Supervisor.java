@@ -134,7 +134,7 @@ public class Supervisor {
 
         JFrame frame = new JFrame("Game");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1900, 1100);
+        frame.setSize(1600, 800);
         frame.add(rootPane);
         frame.setResizable(true);
         frame.setVisible(true);

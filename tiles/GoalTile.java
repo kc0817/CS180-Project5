@@ -56,7 +56,6 @@ public class GoalTile extends Tile {
         }
 
         int s = GamePanel.spriteTileSize;
-        int ds = GamePanel.drawScale;
         int i = (int) (sporeTime * SPORE_FPS) % sporeFrames.length;
         BufferedImage frame = sporeFrames[i];
         int w = frame.getWidth();
@@ -67,9 +66,9 @@ public class GoalTile extends Tile {
         int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
                 ctx.camera(), renderX(), renderY(), renderZ());
         int left = panel[0];
-        int bottom = panel[1] + s * ds;
+        int bottom = panel[1] + GamePanel.spriteSpan(s);
         g.drawImage(frame,
-                left, bottom - h * ds, left + w * ds, bottom,
+                left, bottom - GamePanel.spriteSpan(h), left + GamePanel.spriteSpan(w), bottom,
                 0, 0, w, h, ctx.panel());
     }
 }

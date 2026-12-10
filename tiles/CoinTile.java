@@ -108,16 +108,16 @@ public class CoinTile extends Tile {
     // here so the offset applies to both. The shadow is not offset: it stays on the ground.
     private void drawCoin(Graphics g, GameContext ctx, int frameN, float alpha) {
         int s = GamePanel.spriteTileSize;
-        int ds = GamePanel.drawScale;
+        int span = GamePanel.spriteSpan(s);
         int sx = (spritesheetX + frameN) * s;
         int sy = spritesheetY * s;
         int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
                 ctx.camera(), renderX(), renderY(), renderZ());
-        panel[1] += drawYOffset * ds;
+        panel[1] += GamePanel.px(drawYOffset);
         Graphics2D cg = (Graphics2D) g.create();
         cg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         cg.drawImage(getSpritesheet(),
-                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                panel[0], panel[1], panel[0] + span, panel[1] + span,
                 sx, sy, sx + s, sy + s, ctx.panel());
         cg.dispose();
     }
@@ -145,7 +145,7 @@ public class CoinTile extends Tile {
         }
 
         int s = GamePanel.spriteTileSize;
-        int ds = GamePanel.drawScale;
+        int span = GamePanel.spriteSpan(s);
         int sx = (spritesheetX + frameN) * s;
         int sy = spritesheetY * s;
         int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
@@ -153,7 +153,7 @@ public class CoinTile extends Tile {
         Graphics2D sg = (Graphics2D) g.create();
         sg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         sg.drawImage(shadowSpritesheet,
-                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                panel[0], panel[1], panel[0] + span, panel[1] + span,
                 sx, sy, sx + s, sy + s, ctx.panel());
         sg.dispose();
     }

@@ -1,50 +1,58 @@
 Kevin Chen
 
 Added extra feature: (one sentence)
-The ability to push rocks and ramps around to progress further in the game. 
-This is the right size, because it implies that I need some type of dynamic collision detection and collision resolution (I am aiming for grid based). I expect it to change play because I want to design levels that require the player to push ramps around in order to progress higher in the map, to push boulders in holes or to use goat charges to break blocks as a method of reaching new areas. The tests would check collision edge cases of when a player is in contact with a pushable object, they would check when a player can/cannot push blocks, they would check that pushed blocks are correctly updated in the game map, and that goats break only blocks that are breakable. 
+The ability to push crates around to progress further in the game. 
+This is the right size, because it implies that I need modular collision handling infrastructure that allows me to implement custom collisions for this block while keeping previous collision logic and still allowing me to implement custom logic for different tiles (like ramps) later in the game. I expect it to change play because I want to design levels that require the player to push blocks around to push crates in holes to progress through the map, to use them to collect coins, and to use them to squish enemies. The tests would check collision edge cases of when a player is in contact with a pushable object, they would check when a player can/cannot push blocks, they would check that pushed blocks are correctly updated in the game map, and that they correctly squish enemies. 
 
 Decomposition:
 1. Isometric rendering of grid tiles and player sprites
 - Oracle: eyes
 2. Order objects based on back to front, bottom to top rendering order
 - Oracle: eyes
-2. Keyboard input for player movement
+3. Keyboard input for player movement
 - Oracle: run
-3. World scrolling (the camera doesn't see the whole map, it moves around to reveal new tiles)
+4. World scrolling (the camera doesn't see the whole map, it moves around to reveal new tiles)
 Oracle: test + run
-4. Collision detection between player and inanimate objects
+5. Collision detection between player and inanimate objects
 Oracle: test + run
-5. Implement goal tiles and level transitions
+6. Add apples
+7. Twist: Pushable crates that change the grid level
+8. Add chaining feature for pushable crates so that player can push multiple at a time
+9. Add gravity checks for pushable blocks so they can fall, and apple checks so they can be used to collect apples
+10. Implement goal tiles and level transitions
 Oracle: run + test
-6. Title screen, status bar
+11. Title screen, status bar
 Oracle: eyes + run
-7. Restarting + level skipping
+12. Restarting + level skipping
 Oracle: eyes + run
-9. Add in goat enemy
+13. Add in boar enemy
 Oracle: test + run
-10. Twist: Pushable objects
 Oracle: test + run
-11. NEED TO THINK OF NEW ENEMY TYPE
+14. Add wolf enemy
 Oracle: test + run
-12. Add coins
 Oracle: test + run
-12. Level design
+15. Level design
 Oracle: eyes + run
-13. Polish title screen
-14. Integrate tutorial into first level
+16. Polish title screen
+Oracle: eyes
+17. Message dialog boxes to talk to player
+Oracle: eyes+run
+18. find/make the art and animations for the game
+Oracle: eyes
 
-<!-- Tour:
+Tour:
 1. Two kinds of opponents: 
-- Goats: You will first see goats on the second level
-- Vines: You will first see vines on the third level
+Wolves: You will first see wolves on the third level
+- If you are on the same z as the wolves and if the wolf can pathfind to you, it will. The level will restart if you get hit.
+- Boars: You will first see boars on the fourth level
+- Boars patrol a constant path. But the level will also restart if you get hit by them.
 2. Three things in the world: 
 - Elevated ground tiles act as walls that the player cannot climb
-- Coins add to your score and are incentives to explore new areas
+- Apples add to your score and are incentives to explore new areas
 - Ramps act as methods to climb to a new grid height to progress the level
-3. Three stages: There are 5 levels, and you can press n to go backwards a level and m to go forwards
-4. Animation: player has idle and walk animations, and both the goat and vine enemies have animations when they move around
-5. Twists: breakable and pushable objects -->
+3. Three stages: There are >=3 levels, and you can use the home button and the level interface in the home page to navigate between levels.
+4. Animation: player has idle and walk animations, and both the boar and wolves and their own idle and walk animations.
+5. Twists: breakable objects
 
 Prompt entries (6-8 total for most important prompts): 
 Prompt Entry 1:
@@ -120,3 +128,15 @@ Prompt Entry 5:
 - it agreed, and then started the implementation
 
 Result: the refactor worked. Every feature still worked exactly the same, and the agent verified this by running commands in its own sandbox terminal. 
+
+Prompt Entry 6:
+1. In the title screen, move the buttons up so that they aren't on the complete bottom. remove the play button, and enlarge the size of each button. and increase the height of each button, so that below you can put 3 apples. if the player has collected all 3 apples, they should be drawn with full opacity. for each apple that the player hasn't collected, draw it (starting from the rightmost apple) with 50% opacity. make sense?
+- Zoo doesn't ask any questions and implements the change. The apple visual work (they initially start at 50% opacity and they fill in for each apple collected), but it crops the apple sprite.
+
+2. Can you draw an extra 2 pixels of height (before scaling the apple) for the apple sprites on the home page? currently the bottoms are cut off. Also, change the apple visuals on the home page so that you only update them when the player successfully finishes a level. For example, if on level 1, the player collects all 3 apples but dies, when they return to the home page, none of hte apples should be lit up for level 1.
+- Success; there was nothing wrong with this prompt (it just took a long time)
+
+3. When drawing the apple icon in the status label on the screen, offset its y by -5 pixels. also since there are 5 levels, make it so that the buttons on the home screen are organized in a gridlayout. so the 5th level button should appear below the 1st. and right now the 5th level button is too close to the bottom. give more spacing there
+- had to tweak some of the spacing manually afterwards
+
+Result: these prompts were pretty successful, they were just slow. (Not much I can do about that though). However, I learned that I can't expect ZooCode to successfully oneshot UI changes, since it can't actually see the GUI. 

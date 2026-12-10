@@ -32,7 +32,9 @@ import java.util.Comparator;
 public class GamePanel extends JPanel {
     public static final double ANIMATION_DT = 1/8.; // 8 fps
     public static final int spriteTileSize = 32; // before draw scaling
-    public static int drawScale = 4;
+    // Screen px per sprite px. Fractional, so the camera's view fills the window exactly
+    // (see paintComponent); sprite pixels then come out a mix of two neighbouring sizes.
+    public static double drawScale = 4;
     public final int y_buffer = 10; // after draw scaling
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
@@ -139,6 +141,17 @@ public class GamePanel extends JPanel {
         this.uiFont = uiFont;
     }
 
+    // `spritePx` sprite pixels in screen px at the current drawScale, rounded.
+    public static int px(double spritePx) {
+        return (int) Math.round(spritePx * drawScale);
+    }
+    // The screen size of a whole sprite cell `spritePx` wide. Rounded UP: sprite positions
+    // are floored, so rounding sizes down could open a 1 px seam between neighbouring
+    // tiles; rounding up only ever overlaps them by a pixel.
+    public static int spriteSpan(double spritePx) {
+        return (int) Math.ceil(spritePx * drawScale);
+    }
+
     // these 2 conversion functions are for drawing images (because their anchor points are not the actual corner of a rendered grid cell)
     public int[] spriteGridCoordsToPanelCoords(Camera c, double x, double y, double z) { // returns left edge of isometric tile
         // if the camera is placed in the center of a grid cube, then 
@@ -147,8 +160,10 @@ public class GamePanel extends JPanel {
         double y_ = y - c.getY();
         double z_ = z - c.getZ();
 
-        int screenX = (int)((16 * x_ - 16 * y_ - 16) * drawScale) + getWidth()/2;
-        int screenY = (int)((8 * x_ + 8 * y_ - 9*z_ - 16) * drawScale) + getHeight()/2;
+        // Floored, not truncated: truncation rounds toward 0, i.e. in opposite directions
+        // either side of the screen centre, which could open seams between tiles there.
+        int screenX = (int) Math.floor((16 * x_ - 16 * y_ - 16) * drawScale) + getWidth()/2;
+        int screenY = (int) Math.floor((8 * x_ + 8 * y_ - 9*z_ - 16) * drawScale) + getHeight()/2;
         return new int[] {screenX, screenY};
     }
     public double[] spritePanelCoordsToGridCoords(Camera c, int sx, int sy, double gridZ) {
@@ -172,8 +187,8 @@ public class GamePanel extends JPanel {
 
         // int isoY = getHeight()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
         // int isoX = getWidth()/2 + (int)((16 * (x_ - y_)) * drawScale);
-        int screenX = (int)((16 * x_ - 16 * y_) * drawScale) + getWidth()/2;
-        int screenY = (int)((8 * x_ + 8 * y_ - 9*z_) * drawScale) + getHeight()/2;
+        int screenX = (int) Math.floor((16 * x_ - 16 * y_) * drawScale) + getWidth()/2;
+        int screenY = (int) Math.floor((8 * x_ + 8 * y_ - 9*z_) * drawScale) + getHeight()/2;
         return new int[] {screenX, screenY};
     }
     public double[] nonSpritePanelCoordsToGridCoords(Camera c, int sx, int sy, double gridZ) {
@@ -228,12 +243,12 @@ public class GamePanel extends JPanel {
         double availW = getWidth() - 2 * screenBuffer;
         double availH = getHeight() - 2 * screenBuffer;
         // The un-scaled viewport is spriteTileSize*W wide by spriteTileSize*H tall, so the
-        // scale that fits each axis is avail/(spriteTileSize*dim). Clamp to >= 1: a window
-        // smaller than the inset must not drive drawScale to 0, which would divide-by-zero
-        // in the panel<->grid conversion functions.
+        // scale that fits each axis is avail/(spriteTileSize*dim). Kept fractional so the
+        // view fills the window exactly. Clamped above 0: a collapsed window must not
+        // drive drawScale to 0, which would divide-by-zero in the panel<->grid conversions.
         double scale = Math.min(availW / (spriteTileSize * c.getWidth()),
                                 availH / (spriteTileSize * c.getHeight()));
-        drawScale = Math.max(1, (int) scale);
+        drawScale = Math.max(0.1, scale);
 
         // calculating screen properties for which game will be drawn
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;

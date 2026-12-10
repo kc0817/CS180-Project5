@@ -352,10 +352,10 @@ public class Boar implements Drawable {
     }
 
     private int drawXOffset() {
-        return GamePanel.drawScale * -4;
+        return GamePanel.px(-4);
     }
     private int drawYOffset() {
-        return GamePanel.drawScale * -1;
+        return GamePanel.px(-1);
     }
     public void draw(Graphics g, GameContext ctx) {
         BufferedImage spritesheet = animationMap.get(state);
@@ -366,19 +366,18 @@ public class Boar implements Drawable {
         // strip width divided by its frame count, and its height is the full strip height.
         int frameW = spritesheet.getWidth() / numAnimationFramesMap.get(state);
         int frameH = spritesheet.getHeight();
-        int scale = GamePanel.drawScale;
 
         int[] screen = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
         // Bottom-align the frame with the tile cell, then draw at native aspect ratio.
         int drawX = screen[0] + drawXOffset();
-        int drawY = screen[1] + (GamePanel.spriteTileSize - frameH) * scale + drawYOffset();
+        int drawY = screen[1] + GamePanel.px(GamePanel.spriteTileSize - frameH) + drawYOffset();
         if (dying) {
             drawX += Player.deathXOff(deathT);
             drawY += Player.deathYOff(deathT);
         }
         g.drawImage(spritesheet,
             drawX, drawY,
-            drawX + frameW * scale, drawY + frameH * scale,
+            drawX + GamePanel.spriteSpan(frameW), drawY + GamePanel.spriteSpan(frameH),
             frameNum * frameW, 0, (frameNum + 1) * frameW, frameH, game.getPanel());
     }
 

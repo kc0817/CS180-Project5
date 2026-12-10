@@ -221,7 +221,7 @@ public class Player implements Drawable {
         playerScreenCoords[1] -= 5; // because the stag height is 41 and the grid height is 32
         playerScreenCoords[0] += deathXOff(deathLerpT);
         playerScreenCoords[1] += getDeathYOff();
-        int s = GamePanel.spriteTileSize * GamePanel.drawScale;
+        int s = GamePanel.spriteSpan(GamePanel.spriteTileSize);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             // The death spin (0 while alive), about the center of the drawn sprite box.

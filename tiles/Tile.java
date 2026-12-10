@@ -161,14 +161,14 @@ public abstract class Tile implements Drawable {
     @Override
     public void draw(Graphics g, GameContext ctx) {
         int s = GamePanel.spriteTileSize;
-        int ds = GamePanel.drawScale;
+        int span = GamePanel.spriteSpan(s);
         int off = numFrames == 0 ? 0 : ctx.frame() % numFrames;
         int sx = (spritesheetX + off) * s;
         int sy = spritesheetY * s;
         int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
                 ctx.camera(), renderX(), renderY(), renderZ());
         g.drawImage(spritesheet,
-                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                panel[0], panel[1], panel[0] + span, panel[1] + span,
                 sx, sy, sx + s, sy + s, ctx.panel());
     }
 

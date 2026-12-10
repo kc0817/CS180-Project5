@@ -594,10 +594,10 @@ public class Wolf implements Drawable {
         return true;
     }
     private int drawXOffset() {
-        return -16 * GamePanel.drawScale;
+        return GamePanel.px(-16);
     }
     private int drawYOffset() {
-        return -16 * GamePanel.drawScale;
+        return GamePanel.px(-16);
     }
     public void draw(Graphics g, GameContext ctx) {
         BufferedImage spritesheet = animationMap.get(state);
@@ -610,7 +610,6 @@ public class Wolf implements Drawable {
         // is always exact.
         int frameW = spritesheet.getWidth() / numAnimationFramesMap.get(state);
         int frameH = spritesheet.getHeight();
-        int scale = GamePanel.drawScale;
 
         int[] screen = game.getPanel().spriteGridCoordsToPanelCoords(game.getCamera(), renderX, renderY, renderZ);
         // Bottom-align the frame with the tile cell (the panel coords sit at the tile's
@@ -623,7 +622,7 @@ public class Wolf implements Drawable {
         }
         g.drawImage(spritesheet,
             drawX, drawY,
-            drawX + frameW * scale, drawY + frameH * scale,
+            drawX + GamePanel.spriteSpan(frameW), drawY + GamePanel.spriteSpan(frameH),
             frameNum * frameW, 0, (frameNum + 1) * frameW, frameH, game.getPanel());
     }
 
