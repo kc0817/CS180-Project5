@@ -30,8 +30,15 @@ public class BoxTile extends Tile {
     protected int fromX, fromY, fromZ;
     protected int targetX, targetY, targetZ;
     protected double t;
-    // Set by fallTo and consumed by takeLanding once the fall's lerp has finished.
+    // Set by fallOneCell and consumed by takeFallStepEnd once that one-cell drop's lerp has
+    // finished. fallCarry is how far (in cells) the lerp overshot the step's end on its
+    // last frame, handed to the next step so a multi-cell fall keeps an even speed.
     protected boolean falling;
+    protected double fallCarry;
+    // Set by sink: the box has fallen into water and left the board. It keeps dropping
+    // sinkDepth cells below its last cell until Game removes it.
+    protected boolean sinking;
+    protected double sinkDepth;
 
     public BoxTile(String name, BufferedImage spritesheet,
                         int spritesheetX, int spritesheetY,
@@ -124,25 +131,53 @@ public class BoxTile extends Tile {
     }
 
     /**
-     * Drops straight down to layer nz. Like {@link #pushTo} the logical cell moves at once
-     * (so nothing else can claim the landing cell) while the render lerps down at the same
-     * tiles-per-second speed as a slide. Game calls this from its box-gravity pass.
+     * Drops one layer, to gridZ - 1. Like {@link #pushTo} the logical cell moves at once
+     * (so nothing else can claim it) while the render lerps down at the same tiles-per-
+     * second speed as a slide. Game's box-gravity pass calls this once per cell, so the
+     * box's grid cell passes through every layer of a fall (and collects coins there).
+     *
+     * @param carry how far into this step to start, from {@link #takeFallStepEnd}
      */
-    public void fallTo(int nz) {
-        beginSlide(gridX, gridY, nz, false);
+    public void fallOneCell(double carry) {
+        beginSlide(gridX, gridY, gridZ - 1, false);
+        t = carry;
         falling = true;
     }
 
     /**
-     * True exactly once per fall: the first time it is called after the box has finished
-     * falling onto its landing cell. Game uses it to crush a wolf there.
+     * The box has fallen into water: it is off the board now (Game has cleared its cell)
+     * and keeps dropping below its last cell, at the fall speed, until Game removes it.
+     *
+     * @param carry how far below the last cell to start, from {@link #takeFallStepEnd}
      */
-    public boolean takeLanding() {
+    public void sink(double carry) {
+        sinking = true;
+        sinkDepth = carry;
+    }
+
+    /** True while the box is partway through a one-cell drop of a fall. */
+    public boolean isFalling() {
+        return falling && lerping;
+    }
+
+    public boolean isSinking() {
+        return sinking;
+    }
+
+    /**
+     * Returns a value at most once per {@link #fallOneCell}: the first time it is called
+     * after that step's lerp has finished, it returns how far (in cells) the lerp ran past
+     * the step's end, to pass to the next step. Returns -1 otherwise. Game uses it to
+     * continue the fall, or to crush a wolf in the cell the box comes to rest on.
+     */
+    public double takeFallStepEnd() {
         if (falling && !lerping) {
             falling = false;
-            return true;
+            double carry = fallCarry;
+            fallCarry = 0;
+            return carry;
         }
-        return false;
+        return -1;
     }
 
     /**
@@ -205,6 +240,10 @@ public class BoxTile extends Tile {
 
     @Override
     public void update(GameContext ctx) {
+        if (sinking) {
+            sinkDepth += ctx.dt() * ctx.playerSpeed();
+            return;
+        }
         if (!lerping) {
             return;
         }
@@ -214,6 +253,9 @@ public class BoxTile extends Tile {
                 + Math.abs(targetZ - fromZ));
         t += ctx.dt() * ctx.playerSpeed() / distance;
         if (t >= 1.0) {
+            if (falling) {
+                fallCarry = Math.min(0.99, (t - 1.0) * distance);
+            }
             t = 1.0;
             if (!deferred) {
                 lerping = false;
@@ -231,6 +273,9 @@ public class BoxTile extends Tile {
     }
     @Override
     public double renderZ() {
+        if (sinking) {
+            return gridZ - sinkDepth;
+        }
         return fromZ + (targetZ - fromZ) * t;
     }
 
@@ -239,6 +284,6 @@ public class BoxTile extends Tile {
         return String.format("%s(grid=(%d, %d, %d) target=(%d, %d, %d) render=(%.2f, %.2f, %.2f)%s)",
                 name, gridX, gridY, gridZ, targetX, targetY, targetZ,
                 renderX(), renderY(), renderZ(),
-                lerping ? (deferred ? " deferred-slide" : " lerping") : "");
+                sinking ? " sinking" : lerping ? (deferred ? " deferred-slide" : " lerping") : "");
     }
 }

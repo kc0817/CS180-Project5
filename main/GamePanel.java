@@ -318,6 +318,8 @@ public class GamePanel extends JPanel {
             drawables.add(b);
         // Coins a box landed on are no longer in the grid; draw their rise here.
         drawables.addAll(game.collectingDisplacedCoins());
+        // Boxes that fell into water have left the grid too.
+        drawables.addAll(game.sinkingBoxes());
         // Back to front: plane x+y, then z bottom-up (see Drawable.depthKey). The sort is
         // stable, so equal keys keep their insertion order.
         drawables.sort(Comparator.comparingDouble(d -> d.zOrder(game)));
