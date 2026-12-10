@@ -27,10 +27,15 @@ public class CoinTile extends Tile {
     private boolean collecting;
     private double t;
 
-    public CoinTile(String name, BufferedImage spritesheet,
+    // Same layout as the coin strip (numFrames frames, one row), so the shadow frame
+    // always matches the coin frame drawn above it.
+    private final BufferedImage shadowSpritesheet;
+
+    public CoinTile(String name, BufferedImage spritesheet, BufferedImage shadowSpritesheet,
                     int spritesheetX, int spritesheetY, int numFrames,
                     int gridX, int gridY, int gridZ) {
         super(name, spritesheet, spritesheetX, spritesheetY, numFrames, gridX, gridY, gridZ);
+        this.shadowSpritesheet = shadowSpritesheet;
     }
 
     public boolean isCollecting() {
@@ -83,6 +88,8 @@ public class CoinTile extends Tile {
         // on top in GamePanel's deferred overlay pass via drawCollectEffect. The idle coin
         // sits at its cell like any tile, so it draws normally.
         if (!collecting) {
+            int frameN = numFrames == 0 ? 0 : ctx.frame() % numFrames;
+            drawShadow(g, ctx, frameN, 1.0f);
             super.draw(g, ctx); // idle, frame-cycling coin strip
         } else {
             // Rising, fading coin-collect sprite once across the effect's life. t runs
@@ -92,6 +99,7 @@ public class CoinTile extends Tile {
             int s = GamePanel.spriteTileSize;
             int ds = GamePanel.drawScale;
             int frameN = Math.min((int) (tc * numFrames), numFrames - 1);
+            drawShadow(g, ctx, frameN, (float) (1.0 - tc));
             int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
                     ctx.camera(), renderX(), renderY(), renderZ());
             Graphics2D eg = (Graphics2D) g.create();
@@ -102,5 +110,41 @@ public class CoinTile extends Tile {
                     ctx.panel());
             eg.dispose();
         }
+    }
+
+    /**
+     * Draws the shadow on the first solid tile below the coin, i.e. in the cell just
+     * above that ground tile (ground at z-2 puts the shadow at z-1; ground at z-1 puts
+     * it in the coin's own cell). Nothing is drawn if there is no ground below, or if a
+     * box has taken over the coin's cell (the coin is finishing its rise off-grid and
+     * the shadow would paint over the box).
+     */
+    private void drawShadow(Graphics g, GameContext ctx, int frameN, float alpha) {
+        if (shadowSpritesheet == null || ctx.tileAt(gridX, gridY, gridZ) != this) {
+            return;
+        }
+        int shadowZ = -1;
+        for (int z = gridZ - 1; z >= 0 && ctx.inBounds(gridX, gridY, z); z--) {
+            if (ctx.tileAt(gridX, gridY, z).isSolid()) {
+                shadowZ = z + 1;
+                break;
+            }
+        }
+        if (shadowZ < 0) {
+            return;
+        }
+
+        int s = GamePanel.spriteTileSize;
+        int ds = GamePanel.drawScale;
+        int sx = (spritesheetX + frameN) * s;
+        int sy = spritesheetY * s;
+        int[] panel = ctx.panel().spriteGridCoordsToPanelCoords(
+                ctx.camera(), gridX, gridY, shadowZ);
+        Graphics2D sg = (Graphics2D) g.create();
+        sg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        sg.drawImage(shadowSpritesheet,
+                panel[0], panel[1], panel[0] + s * ds, panel[1] + s * ds,
+                sx, sy, sx + s, sy + s, ctx.panel());
+        sg.dispose();
     }
 }

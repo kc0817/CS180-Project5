@@ -106,6 +106,7 @@ public class Game implements GameContext {
 
     private BufferedImage tileSpritesheet;
     private BufferedImage coinSpritesheet;
+    private BufferedImage coinShadowSpritesheet;
     private BufferedImage messageSpritesheet;
     private BufferedImage[] sporeFrames; // goal-tile particle animation, in frame order
 
@@ -133,6 +134,7 @@ public class Game implements GameContext {
         try {
             tileSpritesheet = ImageIO.read(new File("assets/tileSpritesheet.png"));
             coinSpritesheet = ImageIO.read(new File("assets/misc/coin.png"));
+            coinShadowSpritesheet = ImageIO.read(new File("assets/misc/coin_shadow.png"));
             messageSpritesheet = ImageIO.read(new File("assets/misc/message.png"));
             sporeFrames = new BufferedImage[40];
             for (int i = 0; i < sporeFrames.length; i++) {
@@ -197,7 +199,7 @@ public class Game implements GameContext {
                         sides, 0, 1, 1);
             }
             case "c":
-                return new CoinTile("coin", coinSpritesheet, 0, 0, 8, x, y, z);
+                return new CoinTile("coin", coinSpritesheet, coinShadowSpritesheet, 0, 0, 8, x, y, z);
             case "goal":
                 return new GoalTile("goal", tileSpritesheet, 0, 4, 0, x, y, z, sporeFrames);
             default:

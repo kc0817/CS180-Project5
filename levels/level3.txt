@@ -2,7 +2,6 @@
 0 0 1
 
 msg 0,0,1 "Woah.\nThey look pretty dangerous." "I bet they'd be delicious\nif I wasn't vegetarian."
-msg 1,5,1 "I wonder if I can form a bridge with these boxes..."
 boar 1 0,2 3,2
 boar 1 4,3 4,7
 d2   d2   d2   d2   d2   d2   d2   d2
