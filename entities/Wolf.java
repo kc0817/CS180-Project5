@@ -106,6 +106,9 @@ public class Wolf implements Drawable {
     // Whether the wolf could see the player when it last finished a square. It howls when
     // it finishes a square and that has changed: it has spotted the player, or lost them.
     private boolean sawPlayer;
+    // Set when another wolf dies (see packmateDied): the wolf howls the next time it is
+    // free to, i.e. once it isn't mid-step or biting.
+    private boolean howlPending;
 
     // Continuous world position used for rendering/z-ordering. x/y sit at the center
     // of a tile (grid + 0.5) when snapped; z is the integer height. getX/getY/getZ
@@ -229,6 +232,10 @@ public class Wolf implements Drawable {
                 renderX = startX + (endX - startX) * moveT;
                 renderY = startY + (endY - startY) * moveT;
             }
+        }
+        if (howlPending && !moving && !isBite(state)) {
+            howlPending = false;
+            setState(faced("HOWL"));
         }
         updateAnimationState();
     }
@@ -546,6 +553,7 @@ public class Wolf implements Drawable {
         deathT = 0;
         moving = false;
         swapHit = false;
+        alertPack();
     }
 
     /**
@@ -561,6 +569,27 @@ public class Wolf implements Drawable {
         moving = false;
         swapHit = false;
         setState(faced("DEATH"));
+        alertPack();
+    }
+
+    // This wolf has just died (crushed or trampled): every other wolf howls.
+    private void alertPack() {
+        for (Wolf other : game.level().getWolves()) {
+            if (other != this) {
+                other.packmateDied();
+            }
+        }
+    }
+
+    /**
+     * Another wolf has died: this one howls as soon as it is free to (at once if it is
+     * standing still; after its step or bite otherwise). Like any howl, the player's next
+     * move cuts it short.
+     */
+    public void packmateDied() {
+        if (!dying) {
+            howlPending = true;
+        }
     }
 
     public boolean isDying() {
