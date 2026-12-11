@@ -144,6 +144,8 @@ public class Supervisor {
         game = new Game(new Input());
         titleGame = new Game(new SimInput(TITLE_SIM_COMMANDS, SIM_MIN_WAIT, SIM_MAX_WAIT),
                 List.of(Paths.get(TITLE_LEVEL_PATH)));
+        // The title screen's simulation never stops to show the goal.
+        titleGame.setGoalPanEnabled(false);
         mode = Mode.TITLE;
     }
 
@@ -202,7 +204,7 @@ public class Supervisor {
     // (say, mid-edit) is reported and the level is left as it was, rather than crashing.
     private void reloadCurrentLevel() {
         try {
-            game.startLevel(game.curLevel());
+            game.startLevel(game.curLevel(), false);
         } catch (RuntimeException e) {
             System.err.println("Could not reload level " + (game.curLevel() + 1) + ": "
                     + e.getMessage());
@@ -313,7 +315,7 @@ public class Supervisor {
             JButton levelButton = new LevelButton(levelIndex);
             levelButton.setFont(uiFont.deriveFont(28f));
             levelButton.addActionListener(e -> {
-                game.startLevel(levelIndex);
+                game.startLevel(levelIndex, true);
                 cards.show(rootPane, CARD_GAME);
                 setMode(Mode.GAME_ACTIVE);
                 // The GamePanel only receives KeyEvents when focused; grab focus on the EDT.

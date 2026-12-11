@@ -47,7 +47,7 @@ import java.awt.image.BufferedImage;
  */
 public class Game implements GameContext {
     public enum State {
-        PLAYING, LEVEL_TRANSITION, PLAYER_DYING
+        PLAYING, LEVEL_TRANSITION, CAMERA_PANNING, PLAYER_DYING
     }
     private State state;
     private double deathProgress; // the parabola's x: seconds since the death started
@@ -106,6 +106,23 @@ public class Game implements GameContext {
     private Camera camera;
     private Player player;
     private double timeSinceRestart;
+
+    // CAMERA_PANNING: entered when the player enters a level from the title screen (see
+    // startLevel), or when a LEVEL_TRANSITION ends on a level they haven't seen before
+    // this session (never after a death or a restart), if the level's goal is off
+    // screen. The camera lerps from where it starts the level to where it would sit with
+    // the player on the goal (PAN_TIME s), holds there (PAN_HOLD_TIME s), then lerps back
+    // (PAN_TIME s) and play resumes. The world is frozen meanwhile; only animations run.
+    public static final double PAN_TIME = 1.0, PAN_HOLD_TIME = 0.75;
+    private double panT;                // seconds since the pan began
+    private double[] panFrom, panTo;    // camera {x, y, z} at the start and at the goal
+    // False for the title screen's simulated game, which never pans.
+    private boolean goalPanEnabled = true;
+    // Parallel to `levels`: whether each level has been started yet this session.
+    private boolean[] levelSeen;
+    // Whether the LEVEL_TRANSITION in progress ends with a goal pan: set when the screen
+    // is black and the new level is loaded, true if that level hadn't been seen before.
+    private boolean panAfterTransition;
     // True once the restart wipe has fully covered the screen and we've swapped the
     // player onto the (new) level's start; guards the swap to happen exactly once.
     private boolean restartPlayerReset;
@@ -153,6 +170,7 @@ public class Game implements GameContext {
             levelPaths.add(file);
         }
         bestCoins = new int[levels.size()];
+        levelSeen = new boolean[levels.size()];
 
         this.input = input;
         int[] start = getCurLevel().getStart();
@@ -369,11 +387,48 @@ public class Game implements GameContext {
                     respawnAtLevelStart();
                     restartPlayerReset = true;
                 }
-                // wipe-in + hold + wipe-out; go back to PLAYING once the timeline ends.
-                if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
-                    state = State.PLAYING;
-                }
                 followPlayer();
+                // wipe-in + hold + wipe-out. Once the timeline ends, pan to the goal if
+                // this is the player's first look at the level and the goal is off screen,
+                // else go straight back to PLAYING.
+                if (timeSinceRestart >= GamePanel.restartLerpTime * 2 + GamePanel.restartWaitTime) {
+                    state = panAfterTransition && startGoalPan()
+                            ? State.CAMERA_PANNING : State.PLAYING;
+                }
+                break;
+            }
+            // Showing the player where the goal is (see startGoalPan). No input, turns or
+            // gravity: only the camera moves, and the world keeps animating in place.
+            case CAMERA_PANNING: {
+                panT += dt;
+                tickAnimationFrame();
+                forEachTile(t -> {
+                    t.update(this);
+                });
+                player.update();
+                for (Wolf w : level().getWolves()) {
+                    w.update();
+                }
+                for (Boar b : level().getBoars()) {
+                    b.update();
+                }
+                if (panT >= 2 * PAN_TIME + PAN_HOLD_TIME) {
+                    state = State.PLAYING;
+                    followPlayer();
+                    break;
+                }
+                // How far along from panFrom (0) to panTo (1): out, hold, back.
+                double a;
+                if (panT < PAN_TIME) {
+                    a = panT / PAN_TIME;
+                } else if (panT < PAN_TIME + PAN_HOLD_TIME) {
+                    a = 1;
+                } else {
+                    a = 1 - (panT - PAN_TIME - PAN_HOLD_TIME) / PAN_TIME;
+                }
+                camera.setX(panFrom[0] + (panTo[0] - panFrom[0]) * a);
+                camera.setY(panFrom[1] + (panTo[1] - panFrom[1]) * a);
+                camera.setZ(panFrom[2] + (panTo[2] - panFrom[2]) * a);
                 break;
             }
             // The player was just hit: play the downward parabolic death-fall in SCREEN
@@ -402,11 +457,7 @@ public class Game implements GameContext {
             // The normal, unpaused simulation step.
             case PLAYING:
             default: {
-                timeSinceFrameUpdate += dt;
-                if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
-                    timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
-                    frame++;
-                }
+                tickAnimationFrame();
                 forEachTile(t -> {
                     t.update(this);
                 });
@@ -482,6 +533,66 @@ public class Game implements GameContext {
             }
         }
     }
+    // Advances the global tile animation frame at 1/ANIMATION_DT fps.
+    private void tickAnimationFrame() {
+        timeSinceFrameUpdate += dt;
+        if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
+            timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
+            frame++;
+        }
+    }
+
+    // Sets up CAMERA_PANNING if the current level's goal tile isn't fully inside the view
+    // from the camera's current position (the player's start). Returns false, setting
+    // nothing up, if there's no goal, it's already in view, or panning is turned off.
+    private boolean startGoalPan() {
+        if (!goalPanEnabled) {
+            return false;
+        }
+        int[] goal = findGoal();
+        if (goal == null || inView(goal[0], goal[1], goal[2])) {
+            return false;
+        }
+        panFrom = new double[] {camera.getX(), camera.getY(), camera.getZ()};
+        panTo = cameraPosFor(goal[0], goal[1], goal[2]);
+        panT = 0;
+        return true;
+    }
+
+    /** Turns the goal pan (CAMERA_PANNING) on or off; on by default. */
+    public void setGoalPanEnabled(boolean enabled) {
+        goalPanEnabled = enabled;
+    }
+
+    // The {x, y, z} of the current level's first goal tile, or null if it has none.
+    private int[] findGoal() {
+        Level level = getCurLevel();
+        for (int z = 0; z < level.getZDim(); z++) {
+            for (int y = 0; y < level.getYDim(); y++) {
+                for (int x = 0; x < level.getXDim(); x++) {
+                    if (level.tileAt(x, y, z) instanceof GoalTile) {
+                        return new int[] {x, y, z};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // True if cell (x, y, z) is drawn entirely inside the camera's viewport: its top
+    // face's diamond (32 px wide, 16 tall) plus the 9 px side face below it. In unscaled
+    // screen px, under the same projection as followPlayer.
+    private boolean inView(int x, int y, int z) {
+        double halfW = camera.getWidth() / 2 * GamePanel.spriteTileSize;
+        double halfH = camera.getHeight() / 2 * GamePanel.spriteTileSize;
+        double camU = 16 * (camera.getX() - camera.getY());
+        double camV = 8 * (camera.getX() + camera.getY()) - 9 * camera.getZ();
+        double u = 16 * (x - y);
+        double v = 8 * (x + y) - 9 * z;
+        return u - 16 >= camU - halfW && u + 16 <= camU + halfW
+                && v - 8 >= camV - halfH && v + 8 + 9 <= camV + halfH;
+    }
+
     // True if the player is at rest and some wolf or boar stands, or is about to stand, in
     // its cell.
     private boolean enemyCaughtPlayer() {
@@ -586,6 +697,8 @@ public class Game implements GameContext {
         // object is mutated during play), and looping back around to an earlier level
         // likewise starts clean.
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
+        panAfterTransition = !levelSeen[curLevelI];
+        levelSeen[curLevelI] = true;
         int[] start = getCurLevel().getStart();
         player.setGridPosition(start[0], start[1], start[2]);
         input.reset();
@@ -600,7 +713,7 @@ public class Game implements GameContext {
     // Reset to a clean first level (so a later Play/level pick starts fresh rather than
     // resuming the finished run) and ask the Supervisor to show the title page.
     private void finishGameAndReturnToTitle() {
-        startLevel(0);
+        startLevel(0, false);
         if (panel != null) {
             panel.returnToTitle();
         }
@@ -634,6 +747,14 @@ public class Game implements GameContext {
     // Works in unscaled screen px relative to grid origin, under the projection
     // screenX = 16(x - y), screenY = 8(x + y) - 9z (a sprite is centered on its grid cell).
     private void followPlayer() {
+        double[] pos = cameraPosFor(player.getX(), player.getY(), player.getZ());
+        camera.setX(pos[0]);
+        camera.setY(pos[1]);
+        camera.setZ(pos[2]);
+    }
+
+    // The camera {x, y, z} followPlayer would pick with the player at (x, y, z).
+    private double[] cameraPosFor(double x, double y, double z) {
         Level level = getCurLevel();
         int xDim = level.getXDim();
         int yDim = level.getYDim();
@@ -650,8 +771,8 @@ public class Game implements GameContext {
         double halfW = camera.getWidth() / 2 * GamePanel.spriteTileSize;
         double halfH = camera.getHeight() / 2 * GamePanel.spriteTileSize;
 
-        double playerU = 16 * (player.getX() - player.getY());
-        double playerV = 8 * (player.getX() + player.getY()) - 9 * player.getZ();
+        double playerU = 16 * (x - y);
+        double playerV = 8 * (x + y) - 9 * z;
 
         double u = cameraAxis(playerU, mapLeft, mapRight, halfW, 32 * CAMERA_EDGE_MARGIN_TILES);
         double v = cameraAxis(playerV, mapTop, mapBottom, halfH, 16 * CAMERA_EDGE_MARGIN_TILES);
@@ -659,12 +780,10 @@ public class Game implements GameContext {
         // Back to grid coords: u = 16(cx - cy), v = 8(cx + cy) - 9cz. cz only shifts the
         // view vertically, which v already accounts for, so keep it at the player's level
         // (forEachTile culls layers around it) and solve for cx, cy.
-        double cz = Math.max(0, player.getZ());
+        double cz = Math.max(0, z);
         double diff = u / 16;               // cx - cy
         double sum = (v + 9 * cz) / 8;      // cx + cy
-        camera.setX((sum + diff) / 2);
-        camera.setY((sum - diff) / 2);
-        camera.setZ(cz);
+        return new double[] {(sum + diff) / 2, (sum - diff) / 2, cz};
     }
 
     // One screen direction of followPlayer: center if [lo, hi] fits within the viewport's
@@ -707,8 +826,11 @@ public class Game implements GameContext {
      * camera, score, and live tile lists, plus clears any in-flight restart/deferred push.
      * No wipe is triggered: the caller (Supervisor) flips to PLAYING immediately. An
      * out-of-range index is clamped to a valid level.
+     *
+     * @param panToGoal true when the player is entering the level from the title screen:
+     *                  the game then starts in CAMERA_PANNING if the goal is off screen
      */
-    public void startLevel(int index) {
+    public void startLevel(int index, boolean panToGoal) {
         curLevelI = Math.max(0, Math.min(index, levels.size() - 1));
         levels.set(curLevelI, parseLevel(levelPaths.get(curLevelI)));
         int[] start = getCurLevel().getStart();
@@ -721,7 +843,8 @@ public class Game implements GameContext {
         pendingDeferredChain = null;
         displacedCoins.clear();
         sinkingBoxes.clear();
-        state = State.PLAYING;
+        levelSeen[curLevelI] = true;
+        state = panToGoal && startGoalPan() ? State.CAMERA_PANNING : State.PLAYING;
     }
 
     // When the player is idle (snapped to a tile center), consult this frame's input

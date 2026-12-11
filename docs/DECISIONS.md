@@ -60,7 +60,7 @@ Prompt Entry 1:
 2. I want you to change the error handling you did in Game to let the exceptions stop the program. if one of the level text files are defined wrong, i want to stop th8e program. or if a file doens't exist, stop the program.don't catch teh exceptoin and allow the program to keep running
 
 Result:
-- the agent's first changes assumed that the line where the txt specifies the x, y, z dimensions of the grid would not necessarily be the first line, adding ~20 lines of overhead code that I deleted. Later in the file if there were empty lines, it assumed that I wanted an empty grid layer when I meant that empty lines are just there for formatting reasons (so I rewrote this code).
+- the agent's first changes assumed that the line where the txt specifies the x, y, z dimensions of the grid would not necessarily be the first line, adding ~20 lines of overhead code that I rejected. It also wrote code where if there were empty lines, it assumed that I wanted an empty grid layer when I meant that empty lines are just there for formatting reasons (so I rewrote this code).
 - in teh model's second changes, it saw my changes but still didn't understand that empty lines are just for formatting and it still thinks that they mean empty grid layers. but it did implement the exception handling correctly
 
 Verified by: passing in correctly formatted and incorrectly formated level.txt files 
@@ -75,11 +75,14 @@ Verified by: eyes
 Went wrong: nothing
 
 Prompt Entry 3:
-1. change the Player move functino so that when dx = +-1 and dy = 0, the player actually moves horizontal when drawing it to the gamepanel (when dx = 0 and dy = +-1, player should move vertically). to do this you need to like invert the isometric conversion. and when both dx and dy are non zero, then the player should mvoe along the grid lines. make sense? YOU SHOULD ONLY CHANGE PLAYER.JAVA
+1. change the Player move functino so that when dx = +-1 and dy = 0, the player actually moves horizontal when drawing it to the gamepanel (when dx = 0 and dy = +-1, player should move vertically). to do this you need to like invert the isometric conversion. and when both dx and dy are non zero, then the player should mvoe along the grid lines. make sense? 
+- I rejected the first changes it proposed because it was also changing Game.java
 
-2. the diagonal case doesn't work. you shouldn't chnage botht he x and y because both of them are nonzero. when both dx and dy are pressed you should only be changing x or y
+2. YOU SHOULD ONLY CHANGE PLAYER.JAVA
 
-Result: after the first propmt, the model correctly implemented the movement if w/s or a/d was pressed, but incorrectly if both horizontal and vertical movement was requested. I thought that I specified the error enough in the second prompt, but apparently not because the second output didn't work either. So I ended up writing the code myself because it would have taken another few minutes to repropmt and get changes back, when I could have just made this change myself in a few minutes.
+3. the diagonal case doesn't work. you shouldn't chnage botht he x and y because both of them are nonzero. when both dx and dy are pressed you should only be changing x or y
+
+Result: I stopped the first prompt early on when it requested to change the Game file. after the second propmt, the model correctly implemented the movement if w/s or a/d was pressed, but incorrectly if both horizontal and vertical movement was requested. I thought that I specified the error enough in the third prompt, but apparently not because the third output didn't work either. So I ended up writing the code myself because it would have taken another few minutes to repropmt and get changes back, when I could have just made this change myself in a few minutes.
 
 Verified by: test + eyes
 Went wrong: I learned that I should only prompt the model for bigger, tasks, not miscellaneous items like this because it's just not time effective.
