@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 
 import main.Game;
 import main.GameContext;
+import main.Level;
 import misc.Drawable;
 
 /**
@@ -71,13 +72,11 @@ public class WaterTile extends Tile {
     }
 
     /**
-     * Decorative water outside the board.
-     *
-     * @param xDim the level's x dimension (cells 0..xDim-1)
-     * @param yDim the level's y dimension (cells 0..yDim-1)
+     * Decorative water outside the board of {@code level}. Its shoreline edge (if any) is
+     * picked against the board cell it borders at the same z; see {@link #ringColumn}.
      */
-    public WaterTile(BufferedImage spritesheet, int gridX, int gridY, int gridZ, int xDim, int yDim) {
-        this(spritesheet, ringColumn(gridX, gridY, xDim, yDim), gridX, gridY, gridZ, true);
+    public WaterTile(BufferedImage spritesheet, int gridX, int gridY, int gridZ, Level level) {
+        this(spritesheet, ringColumn(gridX, gridY, gridZ, level), gridX, gridY, gridZ, true);
     }
 
     private WaterTile(BufferedImage spritesheet, int column, int gridX, int gridY, int gridZ,
@@ -94,16 +93,26 @@ public class WaterTile extends Tile {
 
     // Picks the sprite column for decorative water: a shoreline tile if this cell shares a
     // full edge with the map (the row/column just outside it), with the white edge on the
-    // side facing the map; open water otherwise. Cells diagonal to a map corner only touch
+    // side facing the map; open water otherwise. The bordering map cell at the same z
+    // (the "coastal" cell) is checked first: if it is water itself, there is no shore
+    // there, so this cell is open water too. Cells diagonal to a map corner only touch
     // it at a point, so they are open water.
-    private static int ringColumn(int x, int y, int xDim, int yDim) {
+    private static int ringColumn(int x, int y, int z, Level level) {
+        int xDim = level.getXDim(), yDim = level.getYDim();
         boolean alongX = x >= 0 && x < xDim;
         boolean alongY = y >= 0 && y < yDim;
-        if (alongX && y == yDim) return SHORE_N; // south of the map
-        if (alongY && x == xDim) return SHORE_W; // east of the map
-        if (alongY && x == -1)   return SHORE_E; // west of the map
-        if (alongX && y == -1)   return SHORE_S; // north of the map
+        if (alongX && y == yDim) return coastColumn(level, x, yDim - 1, z, SHORE_N); // south of the map
+        if (alongY && x == xDim) return coastColumn(level, xDim - 1, y, z, SHORE_W); // east of the map
+        if (alongY && x == -1)   return coastColumn(level, 0, y, z, SHORE_E);        // west of the map
+        if (alongX && y == -1)   return coastColumn(level, x, 0, z, SHORE_S);        // north of the map
         return OPEN;
+    }
+
+    // `shore` unless the coastal map cell (cx, cy, z) is water, in which case OPEN.
+    private static int coastColumn(Level level, int cx, int cy, int z, int shore) {
+        boolean coastIsWater = z >= 0 && z < level.getZDim()
+                && level.tileAt(cx, cy, z) instanceof WaterTile;
+        return coastIsWater ? OPEN : shore;
     }
 
     /**

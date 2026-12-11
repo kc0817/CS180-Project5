@@ -1,6 +1,5 @@
 package main;
 
-import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.JButton;
@@ -11,7 +10,10 @@ import javax.swing.SwingUtilities;
 import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.FlowLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.LayoutManager;
 import java.awt.GridLayout;
 import java.awt.Font;
 import java.awt.FontFormatException;
@@ -238,7 +240,7 @@ public class Supervisor {
 
         JFrame frame = new JFrame("Game");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1600, 800);
+        frame.setSize(1800, 1000);
         frame.add(rootPane);
         frame.setResizable(true);
         frame.setVisible(true);
@@ -263,8 +265,13 @@ public class Supervisor {
     private static final int APPLE_W = 36, APPLE_H = 42;
     private static final int APPLE_GAP = 8;       // horizontal gap between apples
     private static final int APPLE_BOTTOM_PAD = 20; // apple row's gap above the button bottom
-    // Empty space below the button row so it doesn't sit flush with the window's bottom.
-    private static final int FOOTER_BOTTOM_PAD = 180;
+    // How far below the window's vertical centre the top of the first row of level
+    // buttons sits, in unscaled sprite px: multiplied by the title game's drawScale, so
+    // the gap grows and shrinks with the simulation behind it.
+    private static final int LEVEL_GRID_BELOW_CENTER = 10;
+    // How far below the window's vertical centre the bottom of the title sign sits, in
+    // unscaled sprite px (negative: above the centre), scaled like LEVEL_GRID_BELOW_CENTER.
+    private static final int TITLE_BELOW_CENTER = -16;
     // Level buttons are laid out in a grid this many columns wide, filled left to right,
     // top to bottom (so level 5 sits below level 1).
     private static final int LEVEL_GRID_COLS = 4;
@@ -275,8 +282,7 @@ public class Supervisor {
     // to the game wrapper, and switches the Supervisor into GAME_ACTIVE mode so the frame
     // loop starts advancing/drawing the world.
     private JPanel buildTitleCard() {
-        JPanel title = titlePanel;
-        title.setLayout(new BorderLayout());
+        GamePanel title = titlePanel;
 
         // The title text, on the sign from buttons.png at SpriteButton.SCALE (3x). The sign
         // is drawn first so it sits over the title game but under the text, and is centred
@@ -294,17 +300,12 @@ public class Supervisor {
         };
         titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 60f));
         titleLabel.setForeground(SpriteButton.LABEL_COLOR);
-        title.add(titleLabel, BorderLayout.CENTER);
+        title.add(titleLabel);
 
-        // The grid holds the buttons; the FlowLayout footer centres it horizontally and
-        // keeps every cell at the buttons' preferred size instead of stretching them.
+        // The grid holds the buttons, each cell at the buttons' preferred size.
         JPanel grid = new JPanel(new GridLayout(0, LEVEL_GRID_COLS, LEVEL_GRID_GAP, LEVEL_GRID_GAP));
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
         // See-through, so the title game shows around the buttons.
         grid.setOpaque(false);
-        footer.setOpaque(false);
-        footer.setBorder(BorderFactory.createEmptyBorder(0, 0, FOOTER_BOTTOM_PAD, 0));
-        footer.add(grid);
         // One button per loaded level ("Level n", 1-indexed). Each starts a fresh run of
         // that level via Game.startLevel and jumps straight into the game page (no wipe).
         for (int i = 0; i < game.numLevels(); i++) {
@@ -320,7 +321,42 @@ public class Supervisor {
             });
             grid.add(levelButton);
         }
-        title.add(footer, BorderLayout.SOUTH);
+        title.add(grid);
+
+        // The grid's top sits LEVEL_GRID_BELOW_CENTER (scaled by the title game's
+        // drawScale) below the window's vertical centre, centred horizontally at its
+        // preferred size. The title label is the sign's height, its bottom
+        // TITLE_BELOW_CENTER (scaled the same way) below the centre; the sign and the text
+        // are both centred in it.
+        title.setLayout(new LayoutManager() {
+            @Override
+            public void layoutContainer(Container parent) {
+                int w = parent.getWidth(), h = parent.getHeight();
+                double scale = title.fitScale();
+                int gridTop = h / 2 + (int) Math.round(LEVEL_GRID_BELOW_CENTER * scale);
+                Dimension g = grid.getPreferredSize();
+                grid.setBounds((w - g.width) / 2, gridTop, g.width, g.height);
+                int signH = SpriteButton.TITLE_SIGN.height * SpriteButton.SCALE;
+                int titleBottom = h / 2 + (int) Math.round(TITLE_BELOW_CENTER * scale);
+                titleLabel.setBounds(0, titleBottom - signH, w, signH);
+            }
+
+            @Override
+            public Dimension preferredLayoutSize(Container parent) {
+                return grid.getPreferredSize();
+            }
+
+            @Override
+            public Dimension minimumLayoutSize(Container parent) {
+                return grid.getMinimumSize();
+            }
+
+            @Override
+            public void addLayoutComponent(String name, Component comp) {}
+
+            @Override
+            public void removeLayoutComponent(Component comp) {}
+        });
 
         return title;
     }

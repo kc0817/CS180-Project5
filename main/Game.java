@@ -121,7 +121,7 @@ public class Game implements GameContext {
     // Input buffer: a direction key tapped while the player is still moving is queued for
     // this many seconds, so it starts the next move if the player frees up in time, even
     // if the key was already released.
-    public static final double MOVE_BUFFER_TIME = 0.1;
+    public static final double MOVE_BUFFER_TIME = 0.05;
 
     // While true, input can't start a player move (see setPlayerLocked).
     private boolean playerLocked;

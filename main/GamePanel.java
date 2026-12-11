@@ -38,7 +38,7 @@ public class GamePanel extends JPanel {
     public final int y_buffer = 10; // after draw scaling
     public final int tileHeight = 9; // before draw scaling
     public final int spriteTopPadding = 8; // empty rows above the top face's corner in each sprite cell, before draw scaling
-    public static final double restartLerpTime = 1, restartWaitTime = 2, restartTextFadeRatio = .3;
+    public static final double restartLerpTime = .5, restartWaitTime = 1, restartTextFadeRatio = .3;
     // Gap (px) between the drawn game area's top-left corner and the overlaid Home button,
     // so the button sits just inside the game rectangle rather than flush in its corner.
     public final int uiBuffer = 10;
@@ -241,6 +241,21 @@ public class GamePanel extends JPanel {
     }
     
 
+    /**
+     * The drawScale this panel draws at for its current size (see paintComponent). Worked
+     * out from the panel's size rather than read from the shared static drawScale, so it
+     * is right for this panel even before it has painted at that size (e.g. during layout).
+     */
+    public double fitScale() {
+        Camera c = game.getCamera();
+        double availW = getWidth() - 2 * screenBuffer;
+        double availH = getHeight() - 2 * screenBuffer;
+        double fitW = availW / (spriteTileSize * c.getWidth());
+        double fitH = availH / (spriteTileSize * c.getHeight());
+        double scale = background ? Math.max(fitW, fitH) : Math.min(fitW, fitH);
+        return Math.max(0.1, scale);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -260,10 +275,7 @@ public class GamePanel extends JPanel {
         // drive drawScale to 0, which would divide-by-zero in the panel<->grid conversions.
         // The background panel takes the max instead, so the viewport covers the whole
         // panel (overflowing it along one axis) and no black bars are needed.
-        double fitW = availW / (spriteTileSize * c.getWidth());
-        double fitH = availH / (spriteTileSize * c.getHeight());
-        double scale = background ? Math.max(fitW, fitH) : Math.min(fitW, fitH);
-        drawScale = Math.max(0.1, scale);
+        drawScale = fitScale();
 
         // calculating screen properties for which game will be drawn
         double dx = c.getWidth() / 2 * spriteTileSize * drawScale;
@@ -433,7 +445,7 @@ public class GamePanel extends JPanel {
             for (int y = (int) Math.floor(minY) - WATER_PADDING; y <= (int) Math.ceil(maxY) + WATER_PADDING; y++) {
                 boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
                 if (!insideMap) {
-                    drawables.add(new WaterTile(sheet, x, y, WATER_Z, xDim, yDim));
+                    drawables.add(new WaterTile(sheet, x, y, WATER_Z, level));
                 }
             }
         }

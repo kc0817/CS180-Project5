@@ -1,0 +1,69 @@
+10 10 6
+0 1 2
+
+msg 0,3,3 "I wonder if I can keep the wolf trapped..."
+s3   s3   s3   s3   s3   s    d2   d2   d2   d2
+s3   s3   s3   s3   s    s    d2   d2   d2   d2
+s3   s3   s3   s    s    s    d2   d2   d2   d2
+s3   s3   s3   s    s    s    d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+
+s3   s3   s3   s3   s3   s    d2   d2   d2   d2
+s3   s3   s3   s3   s    s    d2   d2   d2   d2
+s3   s3   s3   s    s    s    d2   d2   d2   d2
+s3   s3   s3   s    s    s    d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+d2   d2   d2   d2   d2   d2   d2   d2   d    d
+
+e    wr   e    e    s2   e    g    d2   d2   d2
+e    box  e    e    box  e    g    d2   d2   d2
+nr   e    e    e    e    e    g    d2   d2   d2
+g    g    g    g    g    g    g    d2   d2   d2
+g    g    g    g    g    g    g    d2   d2   d2
+g    g    g    g    g    g    g    d2   d2   d2
+g    g    g    g    g    g    g    g    e    e
+g    g    g    g    g    g    g    g    wolf c
+g    g    g    g    g    g    g    g    e    e
+g    g    g    g    g    g    g    er   e    e
+
+e    e    e    e    c    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+e    e    e    e    e    e    e    d2   d2   d2
+box  box  box  box  box  s3   e    d2   d2   d2
+e    e    e    e    e    s3   e    e    e    e
+e    wolf e    wr   e    s3   e    e    e    e
+e    e    e    e    e    s3   e    e    e    e
+c    e    e    e    e    s3   e    e    e    e
+
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    dg   dg   dg
+e    e    e    e    e    e    e    wr   dg   dg
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+
+e    e    e    e    e    e    e    e    wolf goal
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e
+e    e    e    e    e    e    e    e    e    e

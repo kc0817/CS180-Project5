@@ -1,5 +1,12 @@
-7 6 4
-3 0 1
+7 6 5
+3 0 2
+
+du    d     d     d     d     d    d
+d     d     d     d     d     d    d
+d     d     d     d     du    d    d
+d     d     d     d     d     d    d
+d     d     d     d     d     d    d
+d     d     d     d     d     d    d
 
 du    d     d     d     d     d    d
 d     d     d     d     d     d    d

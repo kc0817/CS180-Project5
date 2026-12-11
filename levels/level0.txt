@@ -1,7 +1,14 @@
-6 6 3
-5 5 1
+6 6 4
+5 5 2
 
-msg 5,4,1 "I'm SO HUNGRY.\nI wanna eat some flowers" "Those apples don't look too bad either"
+msg 5,4,2 "I'm SO HUNGRY.\nI wanna eat some flowers" "Those apples don't look too bad either"
+s3   s3   d    d    d    dd
+s3   s3   d    d    d    d
+d    d    d    d    d    d
+d    d    d    d    d    d
+d    d    d    s3   s3   d
+d    d    d    s3   s    d
+
 s3   s3   g    g    g    dd
 s3   s3   g    g    g    g
 g    g    g    g    g    g
@@ -11,14 +18,14 @@ g    g    g    s3   s    g
 
 d    d    e    e    e    d
 d    sr   e    e    e    sr
-e    box  er   e    e    e
+e    box  e    e    e    e
 e    e    e    e    e    e
 e    e    e    s    s4   e
 c    e    e    s2   e    e
 
 e    c    e    e    e    c
 goal e    e    e    e    e
-e    box   e    e    e    e
+e    e    e    e    e    e
 e    e    e    e    e    e
 e    e    e    e    e    e
 e    e    e    e    e    e

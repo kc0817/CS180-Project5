@@ -1,8 +1,17 @@
-8 8 4
-7 7 1
+8 8 5
+7 7 2
 
-msg 7,7,1 "That looks like it wants to eat me... \nI better avoid it" "Good thing it doesn't know how\nto use stairs"
-msg 2,0,3 "hehe.\nNot today, sucka"
+msg 7,7,2 "That looks like it wants to eat me... \nI better avoid it" "Good thing it doesn't know how\nto use stairs"
+msg 2,0,4 "hehe.\nNot today, sucka"
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+
 d2   d2   d2   d2   d2   d2   d2   d2
 d2   d2   d2   d2   d2   d2   d2   d2
 d2   d2   d2   d2   d2   d2   d2   d2

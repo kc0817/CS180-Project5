@@ -1,9 +1,18 @@
-8 8 3
-0 0 1
+8 8 4
+0 0 2
 
-msg 0,0,1 "Woah.\nThey look pretty dangerous." "I bet they'd be delicious\nif I wasn't vegetarian."
-boar 1 0,2 3,2
-boar 1 4,3 4,7
+msg 0,0,2 "Woah.\nThey look pretty dangerous." "I bet they'd be delicious\nif I wasn't vegetarian."
+boar 2 0,2 3,2
+boar 2 4,3 4,7
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+d2   d2   d2   d2   d2   d2   d2   d2
+
 d2   d2   d2   d2   d2   d2   d2   d2
 d2   d2   d2   d2   d2   d2   d2   d2
 d2   d2   d2   d2   d2   d2   d2   d2
@@ -15,11 +24,11 @@ d2   d2   d2   d2   d2   d2   d2   d2
 
 e    e    e    e    g    g    g    g
 e    e    e    e    g    g    g    g
-e    e    e    e    g    g    g    g
+e    e    e    box  g    g    g    g
 e    e    e    e    e    e    box  c
 e    c    e    e    e    e    e    e
 e    e    box  e    e    e    e    e
-e    box  box  e    e    e    er   e
+e    box  e    e    e    e    er   e
 e    e    e    e    e    e    e    e
 
 e    e    e    e    goal e    e    c
