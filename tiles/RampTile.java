@@ -55,17 +55,28 @@ public class RampTile extends Tile {
         return teleportZOff;
     }
 
-    /** Whether an ASCENT from the player (moving in dirX,dirY into me) is legal here. */
+    /**
+     * Whether an ASCENT from the player (moving in dirX,dirY into me) is legal here. The
+     * landing cell must be free, or hold a box that can be pushed on along (dirX,dirY),
+     * the way the player is travelling.
+     */
     private boolean ascentLegal(GameContext ctx, int dirX, int dirY) {
         // The player sits at myCell - dir, so its side relative to me is -dir.
         if (!enterableFrom(-dirX, -dirY)) {
             return false;
         }
-        // Landing cell is my cell + teleport offsets: must be in bounds and free.
+        // Landing cell is my cell + teleport offsets.
         int lx = gridX + teleportXOff;
         int ly = gridY + teleportYOff;
         int lz = gridZ + teleportZOff;
-        return ctx.inBounds(lx, ly, lz) && !ctx.isSolidAt(lx, ly, lz);
+        if (!ctx.inBounds(lx, ly, lz)) {
+            return false;
+        }
+        Tile landing = ctx.tileAt(lx, ly, lz);
+        if (landing.isPushable()) {
+            return landing.canEnter(ctx, dirX, dirY);
+        }
+        return !ctx.isSolidAt(lx, ly, lz);
     }
     @Override
     public boolean isWall() {
@@ -79,9 +90,19 @@ public class RampTile extends Tile {
 
     @Override
     public void enter(GameContext ctx, int dirX, int dirY) {
-        if (ascentLegal(ctx, dirX, dirY))
-            ctx.startPlayerClimb(dirX, dirY, teleportXOff, teleportYOff, teleportZOff);
-        
+        if (!ascentLegal(ctx, dirX, dirY)) {
+            return;
+        }
+        // A box on the landing cell is pushed on the way the player is travelling. The
+        // climb walks 1 + |offsets| cells of path; the box moves over the last one, like
+        // an ordinary push, so both finish together.
+        Tile landing = ctx.tileAt(gridX + teleportXOff, gridY + teleportYOff, gridZ + teleportZOff);
+        if (landing instanceof BoxTile box) {
+            double delay = (Math.abs(teleportXOff) + Math.abs(teleportYOff)
+                    + Math.abs(teleportZOff)) / ctx.playerSpeed();
+            ctx.pushChainNow(box, dirX, dirY, delay);
+        }
+        ctx.startPlayerClimb(dirX, dirY, teleportXOff, teleportYOff, teleportZOff);
     }
 
     @Override

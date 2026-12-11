@@ -30,6 +30,8 @@ public class BoxTile extends Tile {
     protected int fromX, fromY, fromZ;
     protected int targetX, targetY, targetZ;
     protected double t;
+    // Seconds left before a slide started by pushTo begins to move (see delaySlide).
+    protected double slideDelay;
     // Set by fallOneCell and consumed by takeFallStepEnd once that one-cell drop's lerp has
     // finished. fallCarry is how far (in cells) the lerp overshot the step's end on its
     // last frame, handed to the next step so a multi-cell fall keeps an even speed.
@@ -95,6 +97,12 @@ public class BoxTile extends Tile {
                 break;
             }
         }
+        // Nor may the box end up sitting on a ramp's slope: refused if the cell it lands in
+        // is directly above a ramp, or above one with only open cells (or coins, which a
+        // falling box passes through) in between, so the box would drop onto it.
+        if (landsOnRamp(ctx, fx, fy, gridZ)) {
+            return false;
+        }
         // The end of the line must be free: no other solid tile, and no wolf or boar
         // that can't move out of it.
         Wolf w = ctx.wolfAt(fx, fy, gridZ);
@@ -102,6 +110,18 @@ public class BoxTile extends Tile {
         return !ctx.isSolidAt(fx, fy, gridZ)
                 && (w == null || w.canDodgeBox(dirX, dirY))
                 && (b == null || b.nextStep() != null);
+    }
+
+    // True if a box arriving at (x,y,z) would rest on a ramp: the first cell below it that
+    // isn't open space or a coin holds a ramp.
+    private static boolean landsOnRamp(GameContext ctx, int x, int y, int z) {
+        for (int k = z - 1; k >= 0; k--) {
+            Tile t = ctx.tileAt(x, y, k);
+            if (!(t instanceof EmptyTile || t instanceof CoinTile)) {
+                return t instanceof RampTile;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -119,6 +139,17 @@ public class BoxTile extends Tile {
      */
     public void pushTo(int nx, int ny, int nz) {
         beginSlide(nx, ny, nz, false);
+    }
+
+    /**
+     * Holds the slide just started by {@link #pushTo} still for {@code seconds} before it
+     * moves. The logical cell has already moved, and the box still counts as mid-slide
+     * (covering both cells) while it waits. Used when the player pushes a box at the
+     * end of a longer move, such as a ramp descent, so the box starts moving when the
+     * player reaches it.
+     */
+    public void delaySlide(double seconds) {
+        slideDelay = seconds;
     }
 
     /**
@@ -209,6 +240,7 @@ public class BoxTile extends Tile {
         }
         deferred = defer;
         t = 0;
+        slideDelay = 0;
         lerping = true;
     }
 
@@ -245,6 +277,10 @@ public class BoxTile extends Tile {
             return;
         }
         if (!lerping) {
+            return;
+        }
+        if (slideDelay > 0) {
+            slideDelay = Math.max(0, slideDelay - ctx.dt());
             return;
         }
         // Constant tiles-per-second speed: a one-cell slide takes 1/speed seconds, and a

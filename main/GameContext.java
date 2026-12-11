@@ -60,8 +60,19 @@ public interface GameContext {
      */
     void beginPushChain(BoxTile origin, int dirX, int dirY);
 
-    /** Keep the player from starting a move (from input) for at least {@code seconds}. */
-    void holdPlayer(double seconds);
+    /**
+     * Push the line of blocks starting at {@code origin} one cell along (dirX,dirY) at the
+     * end of a ramp climb or descent: the grid is updated at once (no -x/-y deferral) and
+     * each block's slide waits {@code delay} seconds, so it starts as the player reaches
+     * it. Only called after {@link BoxTile#canEnter} confirmed the line is clear.
+     */
+    void pushChainNow(BoxTile origin, int dirX, int dirY, double delay);
+
+    /**
+     * While locked, the player can't start a move from input (gravity still applies). A
+     * level (re)start unlocks the player.
+     */
+    void setPlayerLocked(boolean locked);
 
     /** True if the message at (x,y,z) in the current level has been shown before. */
     boolean messageSeen(int x, int y, int z);

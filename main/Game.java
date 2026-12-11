@@ -123,8 +123,8 @@ public class Game implements GameContext {
     // if the key was already released.
     public static final double MOVE_BUFFER_TIME = 0.1;
 
-    // Seconds left during which input can't start a player move (see holdPlayer).
-    private double holdTime;
+    // While true, input can't start a player move (see setPlayerLocked).
+    private boolean playerLocked;
 
     private double dt;
     private int frame; // global animation frame for all animatable tiles
@@ -157,7 +157,7 @@ public class Game implements GameContext {
         this.input = input;
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 6);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 4);
         followPlayer();
     }
 
@@ -402,7 +402,6 @@ public class Game implements GameContext {
             // The normal, unpaused simulation step.
             case PLAYING:
             default: {
-                holdTime = Math.max(0, holdTime - dt);
                 timeSinceFrameUpdate += dt;
                 if (timeSinceFrameUpdate > GamePanel.ANIMATION_DT) {
                     timeSinceFrameUpdate -= GamePanel.ANIMATION_DT;
@@ -591,7 +590,7 @@ public class Game implements GameContext {
         player.setGridPosition(start[0], start[1], start[2]);
         input.reset();
         restNotified = false;
-        holdTime = 0;
+        playerLocked = false;
         displacedCoins.clear();
         sinkingBoxes.clear();
         levelCoins = 0;
@@ -718,7 +717,7 @@ public class Game implements GameContext {
         followPlayer();
         levelCoins = 0;
         restNotified = false;
-        holdTime = 0;
+        playerLocked = false;
         pendingDeferredChain = null;
         displacedCoins.clear();
         sinkingBoxes.clear();
@@ -731,7 +730,7 @@ public class Game implements GameContext {
     // back down a ramp whose top the player is standing on) spans two cells, so it lives
     // here; everything else about entering a cell is that tile's own canEnter/enter.
     private void tryStartHop() {
-        if (player.isBusy() || holdTime > 0) {
+        if (player.isBusy() || playerLocked) {
             return;
         }
         int[] from = {player.getGridX(), player.getGridY(), player.getGridZ()};
@@ -819,11 +818,16 @@ public class Game implements GameContext {
         }
     }
 
-    // Attempts a descent from the player's current cell back down the ramp in column
-    // (tx,ty). Returns true if the descent (rendered as walking back down the ramp)
-    // started. The ramp whose ascent would land exactly where the player now stands is
-    // the one being descended; it must be enterable from the same side the ascent used
-    // (mirrored), and the base cell it returns to must be open.
+    // Handles a move from the player's current cell back down the ramp in column (tx,ty).
+    // Returns false if this isn't such a move (no ramp there was climbed to reach the
+    // player's cell), and true if it is, whether or not the descent (rendered as walking
+    // back down the ramp) started. The ramp whose ascent would land exactly where the
+    // player now stands is the one being descended; it must be enterable from the same
+    // side the ascent used (mirrored), and the base cell it returns to must be open, or
+    // hold a box that can be pushed on in the direction of travel. A box there is pushed
+    // the same way, timed so it starts moving as the player reaches it. If the descent
+    // can't be made the player doesn't move: a plain step into the cell above the ramp
+    // would drop them onto the ramp itself.
     private boolean tryStartDescent(int tx, int ty, int gx, int gy) {
         RampTile down = climbableAscendedFrom(tx, ty);
         if (down == null
@@ -838,11 +842,38 @@ public class Game implements GameContext {
         int dx = player.getGridX() + gx + ox;
         int dy = player.getGridY() + gy + oy;
         int dz = player.getGridZ() + oz;
-        if (!inBounds(dx, dy, dz) || isSolidAt(dx, dy, dz) || isOverWater(dx, dy, dz)) {
-            return false;
+        if (!inBounds(dx, dy, dz) || isOverWater(dx, dy, dz)) {
+            return true;
+        }
+        Tile landing = tileAt(dx, dy, dz);
+        if (landing.isPushable()) {
+            // The player arrives travelling (gx,gy), so the box goes that way.
+            if (!landing.canEnter(this, gx, gy)) {
+                return true;
+            }
+            // The descent walks 1 + |ox|+|oy|+|oz| cells of path; the box moves over the
+            // last one, like an ordinary push, so both finish together.
+            double delay = (Math.abs(ox) + Math.abs(oy) + Math.abs(oz)) / player.speed;
+            pushChainNow((BoxTile) landing, gx, gy, delay);
+        } else if (isSolidAt(dx, dy, dz)) {
+            return true;
         }
         player.startClimb(gx, gy, ox, oy, oz);
         return true;
+    }
+
+    // Pushes the line of blocks starting at origin one cell along (dirX,dirY), committing
+    // it to the grid at once whichever way it goes, with each block's slide held still
+    // for delay seconds first. Unlike beginPushChain there's no -x/-y deferral: that
+    // exists so a block can slide into the cell the player is leaving, which a ramp
+    // climb or descent never does.
+    @Override
+    public void pushChainNow(BoxTile origin, int dirX, int dirY, double delay) {
+        ArrayList<BoxTile> chain = pushChain(origin, dirX, dirY);
+        shiftChainNow(chain, dirX, dirY, origin.getGridZ());
+        for (BoxTile b : chain) {
+            b.delaySlide(delay);
+        }
     }
 
     // The ramp whose ASCENT would place the player at the player's CURRENT cell, given
@@ -874,6 +905,21 @@ public class Game implements GameContext {
     @Override
     public void beginPushChain(BoxTile origin, int dirX, int dirY) {
         int tz = origin.getGridZ();
+        ArrayList<BoxTile> chain = pushChain(origin, dirX, dirY);
+        if (dirX < 0 || dirY < 0) {
+            for (BoxTile p : chain) {
+                p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
+            }
+            pendingDeferredChain = chain;
+        } else {
+            shiftChainNow(chain, dirX, dirY, tz);
+        }
+    }
+
+    // The line of blocks a push along (dirX,dirY) moves: origin and every pushable block
+    // directly behind it, nearest first.
+    private ArrayList<BoxTile> pushChain(BoxTile origin, int dirX, int dirY) {
+        int tz = origin.getGridZ();
         ArrayList<BoxTile> chain = new ArrayList<>();
         chain.add(origin);
         int fx = origin.getGridX() + dirX;
@@ -883,14 +929,7 @@ public class Game implements GameContext {
             fx += dirX;
             fy += dirY;
         }
-        if (dirX < 0 || dirY < 0) {
-            for (BoxTile p : chain) {
-                p.slideTo(p.getGridX() + dirX, p.getGridY() + dirY, tz);
-            }
-            pendingDeferredChain = chain;
-        } else {
-            shiftChainNow(chain, dirX, dirY, tz);
-        }
+        return chain;
     }
 
     // Completes a deferred push: advances every block in the chain to its target cell and
@@ -1243,11 +1282,9 @@ public class Game implements GameContext {
         return curLevelI + ":" + x + "," + y + "," + z;
     }
 
-    // Counted down at the top of each playing frame, starting the frame after it is set,
-    // so the hold lasts at least `seconds`. A longer hold already running is kept.
     @Override
-    public void holdPlayer(double seconds) {
-        holdTime = Math.max(holdTime, seconds);
+    public void setPlayerLocked(boolean locked) {
+        playerLocked = locked;
     }
 
     @Override

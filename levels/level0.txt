@@ -11,14 +11,14 @@ g    g    g    s3   s    g
 
 d    d    e    e    e    d
 d    sr   e    e    e    sr
-e    box  e    e    e    e
+e    box  er   e    e    e
 e    e    e    e    e    e
 e    e    e    s    s4   e
 c    e    e    s2   e    e
 
 e    c    e    e    e    c
 goal e    e    e    e    e
-e    e    e    e    e    e
+e    box   e    e    e    e
 e    e    e    e    e    e
 e    e    e    e    e    e
 e    e    e    e    e    e

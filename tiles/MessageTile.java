@@ -40,6 +40,11 @@ import main.Player;
  * message ({@link #expand()}) or moves to the next one ({@link #nextMessage()}); after
  * the last message, E shrinks it back to PREVIEW. Presses while the bubble is still
  * resizing are ignored. Leaving the cell ({@link #onExit}) hides it.
+ *
+ * <p>The first time a message is shown in a session, it opens by itself on arrival and
+ * the player is locked in place until they have pressed E through to the end and the
+ * bubble closes back to PREVIEW. Later visits (including after a restart) start at
+ * PREVIEW as above, with no lock.
  */
 public class MessageTile extends Tile {
     // Where each bubble's sprite top sits relative to the tile's sprite cell, in sprite
@@ -69,9 +74,6 @@ public class MessageTile extends Tile {
         EXPANDING,
         TEXT
     }
-    // Seconds the player is held on this cell the first time they arrive, so they
-    // notice the bubble instead of running straight past it.
-    public static final double FIRST_VISIT_HOLD = 0.5;
     // Opacity of a bubble the player has already seen once (in an earlier appearance,
     // including before a restart).
     public static final float SEEN_ALPHA = 0.5f;
@@ -114,9 +116,10 @@ public class MessageTile extends Tile {
     private static final int TEXT_AREA_HEIGHT = 16;
 
     private State state;
-    // Whether the player has arrived here yet. Reset with the level, since a restart
-    // re-reads the level file and builds new tiles.
-    private boolean visited;
+    // True while this bubble has the player locked in place: from the first time it is
+    // shown, which opens it straight away, until the player closes it after the last
+    // message.
+    private boolean lockingPlayer;
     // Whether this appearance of the bubble is a repeat, so its preview is drawn at
     // SEEN_ALPHA. Decided on arrival, so the first appearance stays fully opaque until the
     // player leaves.
@@ -167,14 +170,18 @@ public class MessageTile extends Tile {
     // descent, fall).
     @Override
     public void onArrive(GameContext ctx) {
-        if (!visited) {
-            visited = true;
-            ctx.holdPlayer(FIRST_VISIT_HOLD);
-        }
         seen = ctx.messageSeen(gridX, gridY, gridZ);
         ctx.markMessageSeen(gridX, gridY, gridZ);
         state = State.PREVIEW;
         chooseDirection(ctx);
+        // The first time this message is shown (this session, so a restart doesn't
+        // repeat it), it opens by itself and the player can't move until they have read
+        // to the end and closed it with E.
+        if (!seen) {
+            expand();
+            lockingPlayer = true;
+            ctx.setPlayerLocked(true);
+        }
     }
 
     /**
@@ -248,6 +255,11 @@ public class MessageTile extends Tile {
         }
         if (state == State.EXPANDING && lerpT >= 1 && !pendingResize) {
             state = State.TEXT;
+        }
+        // Closed after the last message: free the player.
+        if (lockingPlayer && state == State.PREVIEW) {
+            lockingPlayer = false;
+            ctx.setPlayerLocked(false);
         }
     }
 
