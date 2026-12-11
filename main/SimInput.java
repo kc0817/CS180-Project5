@@ -25,7 +25,7 @@ public class SimInput extends Input {
     // Stand still for WAIT_TIME seconds (on top of the usual random wait).
     public static final int WAIT = 4;
     // How long a WAIT command stands still: one step's worth (a move takes 1 / 5 s).
-    public static final double WAIT_TIME = 0.2;
+    public static final double WAIT_TIME = .5;
 
     private final List<Integer> commands;
     private final double minWait, maxWait;

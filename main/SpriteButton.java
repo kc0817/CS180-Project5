@@ -32,6 +32,9 @@ public class SpriteButton extends JButton {
     // third rows; the bottom 16 px of that 64x64 area are empty and left out).
     public static final Rectangle HUD_PLANK = new Rectangle(0, 0, 64, 32);
     public static final Rectangle LEVEL_PLANK = new Rectangle(0, 32, 64, 48);
+    // The title screen's sign behind "Hungry Hungry Deer" (fourth and fifth rows; the bottom
+    // 16 px of that 64 px band are empty and left out).
+    public static final Rectangle TITLE_SIGN = new Rectangle(0, 96, 256, 48);
     // Label color: a light tan that reads on the brown wood.
     public static final Color LABEL_COLOR = new Color(0xDCA67D);
     // Room left between the label and the plank's edge, in sheet pixels (border included).

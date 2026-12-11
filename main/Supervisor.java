@@ -17,6 +17,7 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -70,8 +71,55 @@ public class Supervisor {
     // and WAIT (stand still for SimInput.WAIT_TIME more).
     public static final String TITLE_LEVEL_PATH = "levels/titlelevel.txt";
     public static final double SIM_MIN_WAIT = 0;
-    public static final double SIM_MAX_WAIT = 1.5;
+    public static final double SIM_MAX_WAIT = .2;
     private static final List<Integer> TITLE_SIM_COMMANDS = List.of(
+        SimInput.RIGHT,
+        SimInput.RIGHT,
+        SimInput.RIGHT,
+        SimInput.WAIT,
+        SimInput.WAIT,
+        SimInput.RIGHT,
+        SimInput.RIGHT,
+        SimInput.WAIT,
+        SimInput.RIGHT,
+        SimInput.RIGHT,
+        SimInput.DOWN,
+        SimInput.WAIT,
+        SimInput.RIGHT,
+        SimInput.DOWN,
+        SimInput.DOWN,
+        SimInput.WAIT,
+        SimInput.WAIT,
+        SimInput.DOWN,
+        SimInput.DOWN,
+        SimInput.DOWN,
+        SimInput.DOWN,
+        SimInput.WAIT,
+        SimInput.DOWN,
+        SimInput.LEFT,
+        SimInput.DOWN,
+        SimInput.LEFT,
+        SimInput.LEFT,
+        SimInput.WAIT,
+        SimInput.LEFT,
+        SimInput.LEFT,
+        SimInput.LEFT,
+        SimInput.WAIT,
+        SimInput.LEFT,
+        SimInput.LEFT,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.WAIT,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.UP,
+        SimInput.WAIT,
+        SimInput.UP,
+        SimInput.WAIT,
+        SimInput.WAIT
         // e.g. SimInput.RIGHT, SimInput.RIGHT, SimInput.UP, SimInput.WAIT, SimInput.LEFT, ...
     );
     private Font uiFont;
@@ -230,8 +278,22 @@ public class Supervisor {
         JPanel title = titlePanel;
         title.setLayout(new BorderLayout());
 
-        JLabel titleLabel = new JLabel("Hungry Hungry Deer", SwingConstants.CENTER);
-        titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 48f));
+        // The title text, on the sign from buttons.png at SpriteButton.SCALE (3x). The sign
+        // is drawn first so it sits over the title game but under the text, and is centred
+        // on the label, as the text is.
+        JLabel titleLabel = new JLabel("Hungry Hungry Deer", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Rectangle sign = SpriteButton.TITLE_SIGN;
+                int w = sign.width * SpriteButton.SCALE;
+                int h = sign.height * SpriteButton.SCALE;
+                SpriteButton.drawPlank((Graphics2D) g, sign,
+                        (getWidth() - w) / 2, (getHeight() - h) / 2);
+                super.paintComponent(g);
+            }
+        };
+        titleLabel.setFont(uiFont.deriveFont(Font.BOLD, 60f));
+        titleLabel.setForeground(SpriteButton.LABEL_COLOR);
         title.add(titleLabel, BorderLayout.CENTER);
 
         // The grid holds the buttons; the FlowLayout footer centres it horizontally and
