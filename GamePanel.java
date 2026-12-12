@@ -1,4 +1,3 @@
-package main;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -9,13 +8,6 @@ import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 
-import misc.Vector2;
-import misc.Drawable;
-import tiles.EmptyTile;
-import tiles.MessageTile;
-import tiles.WaterTile;
-import entities.Boar;
-import entities.Wolf;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -23,7 +15,9 @@ import java.awt.Rectangle;
 import java.awt.AlphaComposite;
 import java.awt.Composite;
 import java.awt.Font;
+import java.awt.GraphicsConfiguration;
 import java.awt.RenderingHints;
+import java.awt.Transparency;
 import java.util.ArrayList;
 import java.util.Comparator;
 /**
@@ -168,14 +162,14 @@ public class GamePanel extends JPanel {
     public int[] spriteGridCoordsToPanelCoords(Camera c, double x, double y, double z) { // returns left edge of isometric tile
         // if the camera is placed in the center of a grid cube, then 
         // that grid cube should be drawn in the center of the screen
-        double x_ = x - c.getX();
-        double y_ = y - c.getY();
-        double z_ = z - c.getZ();
-
         // Floored, not truncated: truncation rounds toward 0, i.e. in opposite directions
         // either side of the screen centre, which could open seams between tiles there.
-        int screenX = (int) Math.floor((16 * x_ - 16 * y_ - 16) * drawScale) + getWidth()/2;
-        int screenY = (int) Math.floor((8 * x_ + 8 * y_ - 9*z_ - 16) * drawScale) + getHeight()/2;
+        // The point and the camera are floored separately (see cameraPxX), so a tile's
+        // position only ever moves by whole pixels as the camera moves, and tiles drawn
+        // into the cached water images (see ensureWaterCache) line up exactly with tiles
+        // drawn straight to the panel.
+        int screenX = (int) Math.floor((16 * x - 16 * y - 16) * drawScale) - cameraPxX(c) + getWidth()/2;
+        int screenY = (int) Math.floor((8 * x + 8 * y - 9*z - 16) * drawScale) - cameraPxY(c) + getHeight()/2;
         return new int[] {screenX, screenY};
     }
     public double[] spritePanelCoordsToGridCoords(Camera c, int sx, int sy, double gridZ) {
@@ -193,16 +187,20 @@ public class GamePanel extends JPanel {
     public int[] nonSpriteGridCoordsToPanelCoords(Camera c, double x, double y, double z) { // returns left edge of isometric tile
         // if the camera is placed in the center of a grid cube, then 
         // that grid cube should be drawn in the center of the screen
-        double x_ = x - c.getX();
-        double y_ = y - c.getY();
-        double z_ = z - c.getZ();
-
-        // int isoY = getHeight()/2 + (int)((8 * (x_ + y_) - z_ * tileHeight) * drawScale);
-        // int isoX = getWidth()/2 + (int)((16 * (x_ - y_)) * drawScale);
-        int screenX = (int) Math.floor((16 * x_ - 16 * y_) * drawScale) + getWidth()/2;
-        int screenY = (int) Math.floor((8 * x_ + 8 * y_ - 9*z_) * drawScale) + getHeight()/2;
+        // Camera floored separately, as in spriteGridCoordsToPanelCoords.
+        int screenX = (int) Math.floor((16 * x - 16 * y) * drawScale) - cameraPxX(c) + getWidth()/2;
+        int screenY = (int) Math.floor((8 * x + 8 * y - 9*z) * drawScale) - cameraPxY(c) + getHeight()/2;
         return new int[] {screenX, screenY};
     }
+    // The camera's projected position in whole screen px (the grid->panel functions
+    // subtract it, then add the panel centre).
+    private static int cameraPxX(Camera c) {
+        return (int) Math.floor((16 * c.getX() - 16 * c.getY()) * drawScale);
+    }
+    private static int cameraPxY(Camera c) {
+        return (int) Math.floor((8 * c.getX() + 8 * c.getY() - 9 * c.getZ()) * drawScale);
+    }
+
     public double[] nonSpritePanelCoordsToGridCoords(Camera c, int sx, int sy, double gridZ) {
         Vector2 arg = new Vector2(
             (sx-getWidth()/2)/drawScale,
@@ -334,10 +332,22 @@ public class GamePanel extends JPanel {
         Player player = game.getPlayer();
         ArrayList<Drawable> drawables = new ArrayList<>();
         game.forEachTile(t -> {
-            if (t.shouldDraw())
+            if (t.shouldDraw() && 
+            (!game.opaqueAt(t.getGridX()+1, t.getGridY(), t.getGridZ()) || !game.opaqueAt(t.getGridX(), t.getGridY()+1, t.getGridZ())
+                || !game.opaqueAt(t.getGridX(), t.getGridY(), t.getGridZ()+1) || !game.opaqueAt(t.getGridX()+1, t.getGridY(), t.getGridZ()+1)
+                || !game.opaqueAt(t.getGridX(), t.getGridY()+1, t.getGridZ()+1)))
                 drawables.add(t);
         });
-        addWater(drawables, c);
+        // Most of the water ring is drawn from two cached images (see ensureWaterCache):
+        // the part behind the map now, the part in front of it after the sorted world.
+        // Only the cells along the map's front edges, which have to sort in with the map,
+        // are drawn one by one. While something is falling down the screen past the
+        // water, the front part is sorted in cell by cell instead, so the fall still
+        // passes behind it.
+        boolean sortFrontWater = fallingPastWater();
+        ensureWaterCache(c);
+        drawWaterLayer(g, waterBack, c);
+        addWater(drawables, c, sortFrontWater);
         drawables.add(player);
         for (Wolf w : game.level().getWolves())
             drawables.add(w);
@@ -353,6 +363,9 @@ public class GamePanel extends JPanel {
 
         for (Drawable d : drawables) {
             d.draw(g, game);
+        }
+        if (!sortFrontWater) {
+            drawWaterLayer(g, waterFront, c);
         }
         // Message bubbles go over the whole world, so no tile in front of the player
         // (drawn later in depth order) can cover one.
@@ -412,21 +425,44 @@ public class GamePanel extends JPanel {
     private static final int WATER_PADDING = 2;
 
     /**
-     * Adds a decorative {@link WaterTile} for every visible cell at {@link #WATER_Z} that
-     * lies OUTSIDE the level's x/y bounds. They go into the same depth-sorted list as the
-     * map, because at floor height a water cell in front of the map must draw over the
-     * floor's side faces (and one behind it must draw under them).
+     * Adds a decorative {@link WaterTile} to the depth-sorted list for every visible cell
+     * of the map's front edge band (see inFrontEdge), and, with {@code withFront}, of the
+     * front layer past it (see inFrontLayer). They sort in with the map because at floor
+     * height a water cell in front of the map must draw over the floor's side faces. The
+     * edge cells are added first: two water cells with the same depth key (side by side,
+     * overlapping by a pixel) then draw edge first, as they do when the front layer comes
+     * from its cached image, so switching between the two changes nothing on screen.
      */
-    private void addWater(ArrayList<Drawable> drawables, Camera c) {
+    private void addWater(ArrayList<Drawable> drawables, Camera c, boolean withFront) {
         BufferedImage sheet = game.tileSpritesheet();
         if (sheet == null) {
             return;
         }
-        // Grid extent covered by the game rectangle: unproject its four corners onto the
-        // water's z plane and take the bounding box.
+        Level level = game.getCurLevel();
+        int xDim = level.getXDim();
+        int yDim = level.getYDim();
+        int[] r = waterCellRange(c, new Rectangle(left, top, screenWidth, screenHeight));
+        for (int pass = 0; pass < (withFront ? 2 : 1); pass++) {
+            for (int x = r[0]; x <= r[1]; x++) {
+                for (int y = r[2]; y <= r[3]; y++) {
+                    boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
+                    boolean add = pass == 0 ? inFrontEdge(x, y, xDim, yDim)
+                                            : inFrontLayer(x, y, xDim, yDim);
+                    if (!insideMap && add) {
+                        drawables.add(new WaterTile(sheet, x, y, WATER_Z, level));
+                    }
+                }
+            }
+        }
+    }
+
+    // {minX, maxX, minY, maxY}: the water cells (at WATER_Z) whose sprites can reach into
+    // `area` (panel px): its four corners unprojected onto the water's z plane, bounding
+    // box, plus WATER_PADDING cells for sprite overhang.
+    private int[] waterCellRange(Camera c, Rectangle area) {
         int[][] corners = {
-            {left, top}, {left + screenWidth, top},
-            {left, top + screenHeight}, {left + screenWidth, top + screenHeight}
+            {area.x, area.y}, {area.x + area.width, area.y},
+            {area.x, area.y + area.height}, {area.x + area.width, area.y + area.height}
         };
         double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
         double minY = Double.POSITIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
@@ -437,18 +473,170 @@ public class GamePanel extends JPanel {
             minY = Math.min(minY, grid[1]);
             maxY = Math.max(maxY, grid[1]);
         }
+        return new int[] {
+            (int) Math.floor(minX) - WATER_PADDING, (int) Math.ceil(maxX) + WATER_PADDING,
+            (int) Math.floor(minY) - WATER_PADDING, (int) Math.ceil(maxY) + WATER_PADDING
+        };
+    }
 
+    // --- Water cache -------------------------------------------------------------------
+    // The water ring is static, so instead of drawing its ~400 cells every frame they are
+    // drawn once into two images, which are then drawn with one drawImage each. The ring
+    // splits three ways by draw order, so that every pair of overlapping sprites still
+    // draws in the same order as the depth sort would put them (an open water sprite has
+    // dark side faces that the cell in front normally covers):
+    //   front edge (inFrontEdge): the two rows of cells along the map's +x and +y sides,
+    //       which overlap the map's own sprites. Not cached: sorted in with the map.
+    //   front (inFrontLayer): cells further out past those sides. Every sprite they
+    //       overlap is behind them, so they are cached and drawn after the sorted world.
+    //   back: everything else (behind the map, or off to its sides). Every sprite they
+    //       overlap is in front of them, so they are cached and drawn before the world.
+    // Within each image the cells are drawn back to front. Something falling down the
+    // screen (a death fall, a sinking box) is the one thing that does cross cached cells,
+    // the front ones, so while one is, the front cells are sorted in one by one instead
+    // (see fallingPastWater). The back cells are never below the map on screen, so the
+    // back image is always used.
+
+    // How far past the visible game area (sprite px) the cache extends, so the camera can
+    // move a few cells before it has to be rebuilt.
+    private static final int WATER_CACHE_SLACK_X = 48, WATER_CACHE_SLACK_Y = 24;
+
+    // One cached image and the panel position of its top-left at build time.
+    private record WaterLayer(BufferedImage image, int x, int y) {}
+    private WaterLayer waterBack, waterFront;
+    // What the cache was built for: it is rebuilt when any of these change, or when the
+    // visible area leaves `waterRegion` (panel px at build time).
+    private Level waterLevel;
+    private double waterScale;
+    private int waterPanelW, waterPanelH;
+    private int waterCamPxX, waterCamPxY;
+    private Rectangle waterRegion;
+
+    private static boolean inFrontEdge(int x, int y, int xDim, int yDim) {
+        return x >= -1 && x <= xDim + 1 && y >= -1 && y <= yDim + 1
+                && (x >= xDim || y >= yDim);
+    }
+
+    private static boolean inFrontLayer(int x, int y, int xDim, int yDim) {
+        return x >= xDim + 2 || y >= yDim + 2;
+    }
+
+    // The visible part of the game area, in panel px.
+    private Rectangle visibleGameArea() {
+        return new Rectangle(left, top, screenWidth, screenHeight)
+                .intersection(new Rectangle(0, 0, getWidth(), getHeight()));
+    }
+
+    // Rebuilds the cached water images if they are missing or out of date.
+    private void ensureWaterCache(Camera c) {
         Level level = game.getCurLevel();
-        int xDim = level.getXDim();
-        int yDim = level.getYDim();
-        for (int x = (int) Math.floor(minX) - WATER_PADDING; x <= (int) Math.ceil(maxX) + WATER_PADDING; x++) {
-            for (int y = (int) Math.floor(minY) - WATER_PADDING; y <= (int) Math.ceil(maxY) + WATER_PADDING; y++) {
-                boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
-                if (!insideMap) {
-                    drawables.add(new WaterTile(sheet, x, y, WATER_Z, level));
-                }
+        Rectangle visible = visibleGameArea();
+        if (waterRegion != null && level == waterLevel && drawScale == waterScale
+                && getWidth() == waterPanelW && getHeight() == waterPanelH) {
+            Rectangle region = new Rectangle(waterRegion);
+            region.translate(waterCamPxX - cameraPxX(c), waterCamPxY - cameraPxY(c));
+            if (region.contains(visible)) {
+                return;
             }
         }
+        BufferedImage sheet = game.tileSpritesheet();
+        if (sheet == null) {
+            return;
+        }
+        int slackX = (int) Math.ceil(WATER_CACHE_SLACK_X * drawScale);
+        int slackY = (int) Math.ceil(WATER_CACHE_SLACK_Y * drawScale);
+        Rectangle region = new Rectangle(visible.x - slackX, visible.y - slackY,
+                visible.width + 2 * slackX, visible.height + 2 * slackY);
+
+        int xDim = level.getXDim();
+        int yDim = level.getYDim();
+        ArrayList<int[]> back = new ArrayList<>();
+        ArrayList<int[]> front = new ArrayList<>();
+        int[] r = waterCellRange(c, region);
+        for (int x = r[0]; x <= r[1]; x++) {
+            for (int y = r[2]; y <= r[3]; y++) {
+                boolean insideMap = x >= 0 && x < xDim && y >= 0 && y < yDim;
+                if (insideMap || inFrontEdge(x, y, xDim, yDim)) {
+                    continue;
+                }
+                (inFrontLayer(x, y, xDim, yDim) ? front : back).add(new int[] {x, y});
+            }
+        }
+        if (waterBack != null) waterBack.image().flush();
+        if (waterFront != null) waterFront.image().flush();
+        waterBack = buildWaterLayer(c, sheet, level, back, region);
+        waterFront = buildWaterLayer(c, sheet, level, front, region);
+
+        waterLevel = level;
+        waterScale = drawScale;
+        waterPanelW = getWidth();
+        waterPanelH = getHeight();
+        waterCamPxX = cameraPxX(c);
+        waterCamPxY = cameraPxY(c);
+        waterRegion = region;
+    }
+
+    // Draws `cells` ({x, y} at WATER_Z), back to front, into an image just big enough for
+    // their sprites within `region`. Null if none of them reach into it.
+    private WaterLayer buildWaterLayer(Camera c, BufferedImage sheet, Level level,
+                                       ArrayList<int[]> cells, Rectangle region) {
+        cells.sort(Comparator.comparingInt(cell -> cell[0] + cell[1]));
+        int span = spriteSpan(spriteTileSize);
+        Rectangle bounds = null;
+        for (int[] cell : cells) {
+            int[] p = spriteGridCoordsToPanelCoords(c, cell[0], cell[1], WATER_Z);
+            Rectangle sprite = new Rectangle(p[0], p[1], span, span).intersection(region);
+            if (!sprite.isEmpty()) {
+                bounds = bounds == null ? sprite : bounds.union(sprite);
+            }
+        }
+        if (bounds == null) {
+            return null;
+        }
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        BufferedImage image = gc != null
+                ? gc.createCompatibleImage(bounds.width, bounds.height, Transparency.TRANSLUCENT)
+                : new BufferedImage(bounds.width, bounds.height, BufferedImage.TYPE_INT_ARGB_PRE);
+        Graphics2D ig = image.createGraphics();
+        try {
+            ig.translate(-bounds.x, -bounds.y);
+            for (int[] cell : cells) {
+                new WaterTile(sheet, cell[0], cell[1], WATER_Z, level).draw(ig, game);
+            }
+        } finally {
+            ig.dispose();
+        }
+        return new WaterLayer(image, bounds.x, bounds.y);
+    }
+
+    // Draws a cached water image where it belongs for the camera's current position.
+    private void drawWaterLayer(Graphics g, WaterLayer layer, Camera c) {
+        if (layer == null) {
+            return;
+        }
+        g.drawImage(layer.image(),
+                layer.x() + waterCamPxX - cameraPxX(c),
+                layer.y() + waterCamPxY - cameraPxY(c), null);
+    }
+
+    // True while something is dropping down the screen past the water ring: the player's
+    // death fall, a crushed wolf or boar, or a box sinking into water. The depth sort
+    // draws the front water over them as they fall, which its cached image can't do.
+    private boolean fallingPastWater() {
+        if (game.getState() == Game.State.PLAYER_DYING || !game.sinkingBoxes().isEmpty()) {
+            return true;
+        }
+        for (Wolf w : game.level().getWolves()) {
+            if (w.isDying()) {
+                return true;
+            }
+        }
+        for (Boar b : game.level().getBoars()) {
+            if (b.isDying()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

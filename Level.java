@@ -1,11 +1,6 @@
-package main;
 
 import java.util.ArrayList;
 
-import tiles.EmptyTile;
-import tiles.Tile;
-import entities.Boar;
-import entities.Wolf;
 
 /**
  * A level's data: the 3D grid of {@link Tile} objects plus the player's start and the

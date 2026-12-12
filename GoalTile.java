@@ -1,10 +1,7 @@
-package tiles;
 
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
 
-import main.GameContext;
-import main.GamePanel;
 
 /**
  * The level's goal / exit tile. Stepping onto it ends the level as a success.
@@ -29,7 +26,7 @@ public class GoalTile extends Tile {
     public GoalTile(String name, BufferedImage spritesheet,
                 int spritesheetX, int spritesheetY, int numFrames,
                 int gridX, int gridY, int gridZ, BufferedImage[] sporeFrames) {
-        super(name, spritesheet, spritesheetX, spritesheetY, numFrames, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, numFrames, gridX, gridY, gridZ, false);
         this.sporeFrames = sporeFrames;
     }
 

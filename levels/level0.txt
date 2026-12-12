@@ -1,6 +1,7 @@
 6 6 4
 5 5 2
 
+msg 5,5,2 "WASD to move\n(W moves diagonally up and right)"
 msg 5,4,2 "I'm SO HUNGRY.\nI wanna eat some flowers" "Those apples don't look too bad either"
 s3   s3   d    d    d    dd
 s3   s3   d    d    d    d

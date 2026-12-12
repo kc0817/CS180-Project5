@@ -1,4 +1,3 @@
-package main;
 
 import java.io.File;
 import java.io.IOException;
@@ -17,18 +16,6 @@ import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
-import entities.Boar;
-import entities.Wolf;
-import tiles.CoinTile;
-import tiles.EmptyTile;
-import tiles.GoalTile;
-import tiles.ImmovableTile;
-import tiles.MessageTile;
-import tiles.BoxTile;
-import tiles.RampTile;
-import tiles.Tile;
-import tiles.TileOperation;
-import tiles.WaterTile;
 
 import java.awt.image.BufferedImage;
 
@@ -143,6 +130,10 @@ public class Game implements GameContext {
     // While true, input can't start a player move (see setPlayerLocked).
     private boolean playerLocked;
 
+    // Whether E was pressed since the last frame; set at the start of each update, and
+    // only while PLAYING, so a press during a pan or a level transition is dropped.
+    private boolean interactPressed;
+
     private double dt;
     private int frame; // global animation frame for all animatable tiles
     private double timeSinceFrameUpdate;
@@ -175,7 +166,7 @@ public class Game implements GameContext {
         this.input = input;
         int[] start = getCurLevel().getStart();
         player = new Player(this, start[0], start[1], start[2]);
-        camera = new Camera(player.getX(), player.getY(), player.getZ(), 8, 4);
+        camera = new Camera(player.getX(), player.getY(), player.getZ(), 7, 4);
         followPlayer();
     }
 
@@ -214,63 +205,63 @@ public class Game implements GameContext {
             case "g":
                 return makeTile(pickGrassCode(), x, y, z);
             case "g1":
-                return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z);
+                return new ImmovableTile("grass", tileSpritesheet, 2, 2, x, y, z, true);
             case "dg":
-                return new ImmovableTile("dark grass", tileSpritesheet, 7, 3, x, y, z);
+                return new ImmovableTile("dark grass", tileSpritesheet, 7, 3, x, y, z, true);
             case "dg2":
-                return new ImmovableTile("dark grass2", tileSpritesheet, 0, 3, x, y, z);
+                return new ImmovableTile("dark grass2", tileSpritesheet, 0, 3, x, y, z, true);
             case "dg3":
-                return new ImmovableTile("dark grass3", tileSpritesheet, 1, 3, x, y, z);
+                return new ImmovableTile("dark grass3", tileSpritesheet, 1, 3, x, y, z, true);
             case "dg4":
-                return new ImmovableTile("dark grass4", tileSpritesheet, 2, 3, x, y, z);
+                return new ImmovableTile("dark grass4", tileSpritesheet, 2, 3, x, y, z, true);
             case "dg5":
-                return new ImmovableTile("dark grass5", tileSpritesheet, 3, 3, x, y, z);
+                return new ImmovableTile("dark grass5", tileSpritesheet, 3, 3, x, y, z, true);
             case "g2":
-                return new ImmovableTile("grass2", tileSpritesheet, 0, 2, x, y, z);
+                return new ImmovableTile("grass2", tileSpritesheet, 0, 2, x, y, z, true);
             case "g3":
-                return new ImmovableTile("grass3", tileSpritesheet, 1, 2, x, y, z);
+                return new ImmovableTile("grass3", tileSpritesheet, 1, 2, x, y, z, true);
             case "b":
-                return new ImmovableTile("bush", tileSpritesheet, 4, 3, x, y, z);
+                return new ImmovableTile("bush", tileSpritesheet, 4, 3, x, y, z, true);
             case "b2":
-                return new ImmovableTile("bush2", tileSpritesheet, 5, 3, x, y, z);
+                return new ImmovableTile("bush2", tileSpritesheet, 5, 3, x, y, z, true);
             case "b3":
-                return new ImmovableTile("bush3", tileSpritesheet, 6, 3, x, y, z);
+                return new ImmovableTile("bush3", tileSpritesheet, 6, 3, x, y, z, true);
             case "l":
-                return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z);
+                return new ImmovableTile("log", tileSpritesheet, 4, 4, x, y, z, false);
             case "l2":
-                return new ImmovableTile("log2", tileSpritesheet, 5, 4, x, y, z);
+                return new ImmovableTile("log2", tileSpritesheet, 5, 4, x, y, z, false);
             case "l3":
-                return new ImmovableTile("log3", tileSpritesheet, 6, 4, x, y, z);
+                return new ImmovableTile("log3", tileSpritesheet, 6, 4, x, y, z, false);
             case "l4":
-                return new ImmovableTile("log4", tileSpritesheet, 7, 4, x, y, z);
+                return new ImmovableTile("log4", tileSpritesheet, 7, 4, x, y, z, false);
             case "l5":
-                return new ImmovableTile("log5", tileSpritesheet, 8, 4, x, y, z);
+                return new ImmovableTile("log5", tileSpritesheet, 8, 4, x, y, z, false);
             case "d":
-                return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z);
+                return new ImmovableTile("dirt", tileSpritesheet, 9, 0, x, y, z, true);
             case "d2":
-                return new ImmovableTile("dirt2", tileSpritesheet, 3, 0, x, y, z);
+                return new ImmovableTile("dirt2", tileSpritesheet, 3, 0, x, y, z, true);
             case "dl":
-                return new ImmovableTile("dirtL", tileSpritesheet, 0, 0, x, y, z);
+                return new ImmovableTile("dirtL", tileSpritesheet, 0, 0, x, y, z, true);
             case "du":
-                return new ImmovableTile("dirtU", tileSpritesheet, 5, 0, x, y, z);
+                return new ImmovableTile("dirtU", tileSpritesheet, 5, 0, x, y, z, true);
             case "dr":
-                return new ImmovableTile("dirtR", tileSpritesheet, 1, 0, x, y, z);
+                return new ImmovableTile("dirtR", tileSpritesheet, 1, 0, x, y, z, true);
             case "dd":
-                return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z);
+                return new ImmovableTile("dirtD", tileSpritesheet, 4, 0, x, y, z, true);
             case "s":
-                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 6, 5, x, y, z, true);
             case "s2":
-                return new ImmovableTile("stone", tileSpritesheet, 7, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 7, 5, x, y, z, false);
             case "s3":
-                return new ImmovableTile("stone2", tileSpritesheet, 8, 5, x, y, z);
+                return new ImmovableTile("stone2", tileSpritesheet, 8, 5, x, y, z, true);
             case "s4":
-                return new ImmovableTile("stone", tileSpritesheet, 9, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 9, 5, x, y, z, false);
             case "s5":
-                return new ImmovableTile("stone", tileSpritesheet, 10, 5, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 10, 5, x, y, z, false);
             case "s6":
-                return new ImmovableTile("stone", tileSpritesheet, 0, 6, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 0, 6, x, y, z, false);
             case "s7":
-                return new ImmovableTile("stone", tileSpritesheet, 1, 6, x, y, z);
+                return new ImmovableTile("stone", tileSpritesheet, 1, 6, x, y, z, false);
             case "box":
                 return new BoxTile("box", tileSpritesheet, 11, 3, x, y, z);
             case "er": {
@@ -337,6 +328,11 @@ public class Game implements GameContext {
         return input;
     }
 
+    @Override
+    public boolean interactPressed() {
+        return interactPressed;
+    }
+
     public Player getPlayer() {
         return player;
     }
@@ -365,6 +361,13 @@ public class Game implements GameContext {
         return levelCoins;
     }
 
+    public boolean opaqueAt(int x, int y, int z) {
+        Level l = level();
+        if (x < 0 || x >= l.getXDim() || y < 0 || y >= l.getYDim() || z < 0 || z >= l.getZDim())
+            return false;
+        return l.tileAt(x, y, z).isOpaque();
+    }
+
     // Advances the simulation by exactly one frame's worth of time. Pure step: it
     // integrates state for the supplied dt and does NOT own the clock, the target frame
     // rate, or repainting — the Supervisor paces the calls, measures dt, and triggers the
@@ -372,6 +375,8 @@ public class Game implements GameContext {
     // moved into Supervisor.)
     public void update(double dt) {
         this.dt = dt;
+        // Taken every frame, whatever the state, so a press is never held over.
+        interactPressed = input.takeInteractPress() && state == State.PLAYING;
 
         // The game is a state machine; which branch runs depends on `state`. The Supervisor
         // only calls update() while its mode is PLAYING (i.e. not paused / on the title

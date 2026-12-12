@@ -1,11 +1,9 @@
-package main;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 
-import misc.Drawable;
 
 import java.io.File;
 import java.io.IOException;

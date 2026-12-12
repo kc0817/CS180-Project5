@@ -1,11 +1,6 @@
-package tiles;
 
 import java.awt.image.BufferedImage;
 
-import main.Game;
-import main.GameContext;
-import main.Level;
-import misc.Drawable;
 
 /**
  * Water. It comes in two forms:
@@ -15,8 +10,8 @@ import misc.Drawable;
  *       below is water (see Game.isOverWater). It is not solid, so a box pushed over it
  *       falls straight through and off the bottom of the map.</li>
  *   <li>Decorative water drawn around the outside of the map to fill the screen's empty
- *       corners. It is NEVER stored in a {@link main.Level} board, so collision, wolves,
- *       camera clamping and level files are unaffected; {@link main.GamePanel} creates
+ *       corners. It is NEVER stored in a {@link Level} board, so collision, wolves,
+ *       camera clamping and level files are unaffected; {@link GamePanel} creates
  *       these each paint for the visible cells that fall outside the board and sorts
  *       them in with everything else.</li>
  * </ul>
@@ -81,7 +76,7 @@ public class WaterTile extends Tile {
 
     private WaterTile(BufferedImage spritesheet, int column, int gridX, int gridY, int gridZ,
                       boolean decorative) {
-        super("water", spritesheet, column, SHEET_ROW, 0, gridX, gridY, gridZ);
+        super("water", spritesheet, column, SHEET_ROW, 0, gridX, gridY, gridZ, false);
         this.decorative = decorative;
     }
 

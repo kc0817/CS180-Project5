@@ -1,4 +1,3 @@
-package main;
 import java.awt.event.KeyListener;
 import java.awt.event.KeyEvent;
 
@@ -7,8 +6,12 @@ public class Input implements KeyListener {
     public int dy;
     public int dz;
     public boolean drawBlackBars = true;
-    // True while E (the interact key, e.g. reading a message tile) is held.
-    public boolean eDown;
+    // True while E (the interact key, e.g. reading a message tile) is held. Read and
+    // written only on the Swing thread, to tell a fresh press from a held key's repeats.
+    private boolean eDown;
+    // Set by a fresh E press and kept until Game takes it (see takeInteractPress), so a
+    // quick tap still counts even if it is released before the game loop next looks.
+    private boolean interactPending;
 
     // Set when R is pressed; the game loop takes it (see takeReloadRequest) and re-reads
     // the current level from its file. rDown ignores the key's auto-repeat while held.
@@ -57,6 +60,18 @@ public class Input implements KeyListener {
         boolean requested = reloadRequested;
         reloadRequested = false;
         return requested;
+    }
+
+    // True once per fresh E press: whether E was pressed since the last call. Game calls
+    // this once per frame.
+    public synchronized boolean takeInteractPress() {
+        boolean pressed = interactPending;
+        interactPending = false;
+        return pressed;
+    }
+
+    private synchronized void recordInteractPress() {
+        interactPending = true;
     }
 
     // Marks the buffered press as used (Game calls this whenever a move starts).
@@ -117,6 +132,9 @@ public class Input implements KeyListener {
                 dz = -1;
                 break;
             case KeyEvent.VK_E:
+                if (!eDown) {
+                    recordInteractPress();
+                }
                 eDown = true;
                 break;
             case KeyEvent.VK_R:

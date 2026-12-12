@@ -1,4 +1,3 @@
-package entities;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -11,11 +10,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics;
 
-import main.Game;
-import main.GameContext;
-import main.GamePanel;
-import main.Player;
-import misc.Drawable;
 
 /**
  * A turn-based enemy that patrols a fixed route. Like the wolf it never moves on its own
@@ -73,6 +67,10 @@ public class Boar implements Drawable {
     // Set when this turn's move swaps cells with the player's move: they pass through each
     // other, so it counts as a hit at the midpoint.
     private boolean swapHit;
+    // True for the one frame in which a swapping move (swapHit) finished. At a low frame
+    // rate a whole move can pass in a single frame, skipping the midpoint check in
+    // hitPlayer, so the hit is reported when the move ends instead. Cleared every update.
+    private boolean swapFinished;
 
     // Crushed by a falling box: same death fall as the wolf (see Wolf.crush).
     private boolean dying;
@@ -171,6 +169,7 @@ public class Boar implements Drawable {
     // Advances the in-progress move (if any) at the player's speed, one tile per
     // 1/speed seconds, then commits onto the destination cell. Also ticks the animation.
     public void update() {
+        swapFinished = false;
         if (dying) {
             deathT += game.getDt();
             updateAnimationState();
@@ -182,6 +181,7 @@ public class Boar implements Drawable {
                 gridX = endX;
                 gridY = endY;
                 moving = false;
+                swapFinished = swapHit;
                 swapHit = false;
                 setStateIdle(); // also snaps render onto the grid cell
             } else {
@@ -288,7 +288,7 @@ public class Boar implements Drawable {
         if (dying) {
             return false;
         }
-        if (swapHit && moving && moveT >= 0.5) {
+        if (swapHit && moving && moveT >= 0.5 || swapFinished) {
             return true;
         }
         Player p = game.player();

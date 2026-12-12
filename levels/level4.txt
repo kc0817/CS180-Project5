@@ -28,8 +28,8 @@ g    g    e    e    g    g
 
 s3   s3   e    e    s3   e
 s3   d    e    e    s3   e
-d    s3   c    e    s3   e
-d    er   wolf e    s3   box
+d    s3   e    c    s3   e
+d    er   e    e    s3   box
 sr   d    l    l2   s3   e
 e    e    e    e    e    e
 e    box  e    e    e    e

@@ -1,9 +1,7 @@
-package tiles;
 
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 
-import main.GameContext;
 
 /**
  * A ramp: solid, pushable AND climbable. It extends {@link BoxTile} (so a ramp
@@ -29,7 +27,7 @@ public class RampTile extends Tile {
                     int spritesheetX, int spritesheetY,
                     int gridX, int gridY, int gridZ,
                     boolean[] climbSides, int teleportXOff, int teleportYOff, int teleportZOff) {
-        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ, false);
         this.climbSides = climbSides;
         this.teleportXOff = teleportXOff;
         this.teleportYOff = teleportYOff;

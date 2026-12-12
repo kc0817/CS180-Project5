@@ -15,29 +15,33 @@ Decomposition:
 Oracle: test + run
 5. Collision detection between player and inanimate objects
 Oracle: test + run
-6. Add apples
-7. Twist: Pushable crates that change the grid level
-8. Add chaining feature for pushable crates so that player can push multiple at a time
-9. Add gravity checks for pushable blocks so they can fall, and apple checks so they can be used to collect apples
-10. Implement goal tiles and level transitions
+6. Add climbable ramps that allow the player to ascend to a new part of the level
+Oracle: test + run
+7. Add apples
+Oracle: test + run
+8. Twist: Pushable crates that change the grid level
+Oracle: test + run
+9. Add chaining feature for pushable crates so that player can push multiple at a time
+Oracle: test + run
+10. Add gravity checks for pushable blocks so they can fall, and apple checks so they can be used to collect apples
+Oracle: test + run
+11. Implement goal tiles and level transitions
 Oracle: run + test
-11. Title screen, status bar
+12. Title screen, status bar
 Oracle: eyes + run
-12. Restarting + level skipping
+13. Restarting + level skipping
 Oracle: eyes + run
-13. Add in boar enemy
+14. Add in boar enemy
 Oracle: test + run
+15. Add wolf enemy
 Oracle: test + run
-14. Add wolf enemy
-Oracle: test + run
-Oracle: test + run
-15. Level design
+16. Level design
 Oracle: eyes + run
-16. Polish title screen
+17. Polish title screen
 Oracle: eyes
-17. Message dialog boxes to talk to player
+18. Message dialog boxes to talk to player
 Oracle: eyes+run
-18. find/make the art and animations for the game
+19. find/make the art and animations for the game
 Oracle: eyes
 
 Tour:
@@ -143,3 +147,7 @@ Prompt Entry 6:
 - had to tweak some of the spacing manually afterwards
 
 Result: these prompts were pretty successful, they were just slow. (Not much I can do about that though). However, I learned that I can't expect ZooCode to successfully oneshot UI changes, since it can't actually see the GUI. 
+
+
+Art credits:
+Most of the tileset and all of the critters came from: https://scrabling.itch.io/pixel-isometric-tiles

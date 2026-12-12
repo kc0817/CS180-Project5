@@ -1,11 +1,6 @@
-package main;
 
 import java.awt.image.BufferedImage;
 
-import tiles.BoxTile;
-import tiles.Tile;
-import entities.Boar;
-import entities.Wolf;
 
 /**
  * The narrow "world" handle that {@link Tile}s are given so their behaviour hooks
@@ -36,6 +31,7 @@ public interface GameContext {
     int frame();               // global animation frame
     double dt();               // seconds since last tick
     double playerSpeed();      // tiles/sec the player (and blocks it pushes) move at
+    boolean interactPressed(); // E was pressed since the last frame (true for one frame per press)
 
     boolean inBounds(int x, int y, int z);
     Tile tileAt(int x, int y, int z);            // may throw if OOB; guard with inBounds

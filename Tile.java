@@ -1,12 +1,7 @@
-package tiles;
 
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
 
-import main.Game;
-import main.GameContext;
-import main.GamePanel;
-import misc.Drawable;
 
 /**
  * Abstract base for every tile on the level board.
@@ -44,6 +39,7 @@ public abstract class Tile implements Drawable {
     // The logical cell this tile occupies. Mutable: a pushed block updates it, and the
     // grid slot that points to this object is moved in lockstep by Game.
     protected int gridX, gridY, gridZ;
+    protected boolean opaque;
 
     protected Tile(String name, BufferedImage spritesheet,
                    int spritesheetX, int spritesheetY, int numFrames,
@@ -56,6 +52,19 @@ public abstract class Tile implements Drawable {
         this.gridX = gridX;
         this.gridY = gridY;
         this.gridZ = gridZ;
+    }
+    protected Tile(String name, BufferedImage spritesheet,
+                   int spritesheetX, int spritesheetY, int numFrames,
+                   int gridX, int gridY, int gridZ, boolean opaque) {
+        this.name = name;
+        this.spritesheet = spritesheet;
+        this.spritesheetX = spritesheetX;
+        this.spritesheetY = spritesheetY;
+        this.numFrames = numFrames;
+        this.gridX = gridX;
+        this.gridY = gridY;
+        this.gridZ = gridZ;
+        this.opaque = opaque;
     }
 
     // --- Identity / sprite metadata ---
@@ -84,6 +93,9 @@ public abstract class Tile implements Drawable {
     }
     public int getGridZ() {
         return gridZ;
+    }
+    public boolean isOpaque() {
+        return opaque;
     }
     /**
      * Relabels this tile's logical cell. Game keeps the grid slot and this cell in sync

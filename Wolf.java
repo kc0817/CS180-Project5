@@ -1,4 +1,3 @@
-package entities;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -12,14 +11,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics;
 
-import main.Game;
-import main.GameContext;
-import main.GamePanel;
-import main.Level;
-import main.Player;
-import misc.Drawable;
-import tiles.EmptyTile;
-import tiles.GoalTile;
 
 /**
  * A turn-based enemy. The wolf never moves on its own clock: every time the player starts
@@ -88,6 +79,10 @@ public class Wolf implements Drawable {
     // Set when this turn's move swaps cells with the player's move (each walks into the
     // other's cell): they pass through each other, so it counts as a hit at the midpoint.
     private boolean swapHit;
+    // True for the one frame in which a swapping move (swapHit) finished. At a low frame
+    // rate a whole move can pass in a single frame, skipping the midpoint check in
+    // hitPlayer, so the hit is reported when the move ends instead. Cleared every update.
+    private boolean swapFinished;
 
     // Out of the game: it takes no turns, hits nothing and claims no cells, and Game
     // removes it once deathFinished(). Crushed by a falling box, the wolf plays the
@@ -215,6 +210,7 @@ public class Wolf implements Drawable {
     // Takes no turns, so Game also calls it while the player's death fall plays, letting
     // a killing bite play out.
     public void update() {
+        swapFinished = false;
         if (dying) {
             deathT += game.getDt();
             updateAnimationState();
@@ -226,6 +222,7 @@ public class Wolf implements Drawable {
                 gridX = endX;
                 gridY = endY;
                 moving = false;
+                swapFinished = swapHit;
                 swapHit = false;
                 finishSquare();
             } else {
@@ -490,7 +487,7 @@ public class Wolf implements Drawable {
         if (dying) {
             return false;
         }
-        if (swapHit && moving && moveT >= 0.5) {
+        if (swapHit && moving && moveT >= 0.5 || swapFinished) {
             return true;
         }
         Player p = game.player();

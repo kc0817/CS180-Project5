@@ -1,6 +1,4 @@
-package tiles;
 
-import main.GameContext;
 
 /**
  * A solid wall tile the player can neither walk into nor fall through — grass,
@@ -12,8 +10,8 @@ public class ImmovableTile extends Tile {
 
     public ImmovableTile(String name, java.awt.image.BufferedImage spritesheet,
                          int spritesheetX, int spritesheetY,
-                         int gridX, int gridY, int gridZ) {
-        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
+                         int gridX, int gridY, int gridZ, boolean opaque) {
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ, opaque);
     }
 
     @Override

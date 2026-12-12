@@ -1,13 +1,9 @@
-package tiles;
 
 import java.awt.AlphaComposite;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
-import main.Game;
-import main.GameContext;
-import main.GamePanel;
 
 /**
  * A collectable coin. It absorbs the old {@code CoinEffect}: the per-coin collect
@@ -35,7 +31,7 @@ public class CoinTile extends Tile {
     public CoinTile(String name, BufferedImage spritesheet, BufferedImage shadowSpritesheet,
                     int spritesheetX, int spritesheetY, int numFrames,
                     int gridX, int gridY, int gridZ) {
-        super(name, spritesheet, spritesheetX, spritesheetY, numFrames, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, numFrames, gridX, gridY, gridZ, false);
         this.shadowSpritesheet = shadowSpritesheet;
     }
 

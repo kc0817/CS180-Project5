@@ -1,10 +1,6 @@
-package misc;
 
 import java.awt.Graphics;
 
-import main.Game;
-import main.GameContext;
-import main.Level;
 
 public interface Drawable {
     public void draw(Graphics g, GameContext ctx);

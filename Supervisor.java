@@ -1,4 +1,3 @@
-package main;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -54,7 +53,7 @@ public class Supervisor {
         PAUSED
     }
 
-    public static final int FPS = 60;
+    public static final int FPS = 30;
     private final long desiredDtNanos = (long) (1e9 / FPS);
 
     // CardLayout names for the two simulated "pages" of the app.
@@ -276,7 +275,7 @@ public class Supervisor {
     private static final int TITLE_BELOW_CENTER = -16;
     // Level buttons are laid out in a grid this many columns wide, filled left to right,
     // top to bottom (so level 5 sits below level 1).
-    private static final int LEVEL_GRID_COLS = 4;
+    private static final int LEVEL_GRID_COLS = 5;
     private static final int LEVEL_GRID_GAP = 20;
 
     // The title page: a centered title label above a row of level buttons, laid over the

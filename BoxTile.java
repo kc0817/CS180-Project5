@@ -1,9 +1,5 @@
-package tiles;
 
 import java.awt.image.BufferedImage;
-import entities.Boar;
-import entities.Wolf;
-import main.GameContext;
 
 /**
  * A solid block the player can shove along the grid (the rock, and the base of a
@@ -45,7 +41,7 @@ public class BoxTile extends Tile {
     public BoxTile(String name, BufferedImage spritesheet,
                         int spritesheetX, int spritesheetY,
                         int gridX, int gridY, int gridZ) {
-        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ, true);
         this.fromX = gridX;
         this.fromY = gridY;
         this.fromZ = gridZ;

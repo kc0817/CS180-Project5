@@ -1,4 +1,3 @@
-package tiles;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.awt.AlphaComposite;
@@ -10,9 +9,6 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.font.FontRenderContext;
 import java.awt.geom.Rectangle2D;
-import main.GameContext;
-import main.GamePanel;
-import main.Player;
 
 /**
  * A cell that shows a speech bubble with a series of messages above it.
@@ -50,7 +46,7 @@ public class MessageTile extends Tile {
     // Where each bubble's sprite top sits relative to the tile's sprite cell, in sprite
     // px: an upward bubble's tail tip (row 30) touches the cell's top, and the downward
     // bubble's tail tip (row 1) touches the cell's bottom.
-    public static final int yOffset = -30;
+    public static final int yOffset = -25;
     public static final int DOWN_Y_OFFSET = 16;
     // Horizontal nudge of the tail tip, in sprite px, for the upward bubbles (both share
     // it, so their tails meet at one point) and for the downward bubble.
@@ -144,7 +140,7 @@ public class MessageTile extends Tile {
     private double lerpT = 1;
 
     public MessageTile(BufferedImage spritesheet, ArrayList<String> text, int gridX, int gridY, int gridZ) {
-        super("messageTile", spritesheet, 0, 0, 0, gridX, gridY, gridZ);
+        super("messageTile", spritesheet, 0, 0, 0, gridX, gridY, gridZ, false);
         this.text = new ArrayList<>(text);
         state = State.HIDDEN;
         try {
@@ -213,8 +209,6 @@ public class MessageTile extends Tile {
     // The target width depends on font metrics, which need the panel, so expand() and
     // nextMessage() only flag the resize and the next update() measures and starts it.
     private boolean pendingResize;
-    // Input.eDown as of the last update, so a held E counts as one press.
-    private boolean eWasDown;
 
     // The player has left the cell: hide the bubble and reset it to collapsed, so it
     // starts from the preview next time.
@@ -230,9 +224,8 @@ public class MessageTile extends Tile {
 
     @Override
     public void update(GameContext ctx) {
-        boolean eDown = ctx.input().eDown;
-        boolean ePressed = eDown && !eWasDown;
-        eWasDown = eDown;
+        // True for one frame per E press (see Game.interactPressed).
+        boolean ePressed = ctx.interactPressed();
         // Re-pick the bubble while collapsed (the camera may have moved since); once open,
         // keep it so the bubble doesn't jump around between messages.
         if (state == State.PREVIEW && toWidth == 0 && lerpT >= 1) {

@@ -1,8 +1,6 @@
-package tiles;
 
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
-import main.GameContext;
 
 /**
  * A passable, featureless cell. This is the one exception to "one instance per cell":
@@ -21,7 +19,7 @@ public class EmptyTile extends Tile {
         super("empty", null, 0, 0, 0, 0, 0, 0);
     }
     public EmptyTile(String name, BufferedImage spritesheet, int spritesheetX, int spritesheetY, int gridX, int gridY, int gridZ) {
-        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ);
+        super(name, spritesheet, spritesheetX, spritesheetY, 0, gridX, gridY, gridZ, false);
     }
 
     @Override

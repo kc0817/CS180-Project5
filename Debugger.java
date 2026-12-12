@@ -1,11 +1,6 @@
-package main;
 
 import java.util.ArrayList;
 
-import tiles.EmptyTile;
-import tiles.Tile;
-import entities.Boar;
-import entities.Wolf;
 
 public class Debugger implements Runnable {
     private Game game;

@@ -1,4 +1,3 @@
-package main;
 
 public class Camera {
     private double x, y, z;
