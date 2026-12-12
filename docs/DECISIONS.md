@@ -46,8 +46,8 @@ Oracle: eyes
 
 Tour:
 1. Two kinds of opponents: 
-Wolves: You will first see wolves on the third level
-- If you are on the same z as the wolves and if the wolf can pathfind to you, it will. The level will restart if you get hit.
+Wolves: You will first see a wolf on the third level
+- If you are on the same z as the wolves and if the wolf can pathfind to you, it will. The level will restart if you and the wolf go on the same cell.
 - Boars: You will first see boars on the fourth level
 - Boars patrol a constant path. But the level will also restart if you get hit by them.
 2. Three things in the world: 
@@ -56,7 +56,7 @@ Wolves: You will first see wolves on the third level
 - Ramps act as methods to climb to a new grid height to progress the level
 3. Three stages: There are >=3 levels, and you can use the home button and the level interface in the home page to navigate between levels.
 4. Animation: player has idle and walk animations, and both the boar and wolves and their own idle and walk animations.
-5. Twists: breakable objects
+5. Twists: pushable crates (these are the red boxes you see on level 1 and 2)
 
 Prompt entries (6-8 total for most important prompts): 
 Prompt Entry 1:
@@ -64,11 +64,11 @@ Prompt Entry 1:
 2. I want you to change the error handling you did in Game to let the exceptions stop the program. if one of the level text files are defined wrong, i want to stop th8e program. or if a file doens't exist, stop the program.don't catch teh exceptoin and allow the program to keep running
 
 Result:
-- the agent's first changes assumed that the line where the txt specifies the x, y, z dimensions of the grid would not necessarily be the first line, adding ~20 lines of overhead code that I rejected. It also wrote code where if there were empty lines, it assumed that I wanted an empty grid layer when I meant that empty lines are just there for formatting reasons (so I rewrote this code).
+- the agent's first changes assumed that the line where the txt specifies the x, y, z dimensions of the grid would not necessarily be the first line, adding ~20 lines of overhead code that I REJECTED. It also wrote code where if there were empty lines, it assumed that I wanted an empty grid layer when I meant that empty lines are just there for formatting reasons (so I rewrote this code).
 - in teh model's second changes, it saw my changes but still didn't understand that empty lines are just for formatting and it still thinks that they mean empty grid layers. but it did implement the exception handling correctly
 
 Verified by: passing in correctly formatted and incorrectly formated level.txt files 
-Went wrong: If I gave the agent a correct level.txt file as reference it wouldn't have misunderstood me
+Went wrong: misunderstood how I wanted the txt file to be parsed
 
 Prompt Entry 2:
 1. (Summarized): I asked the model to read the helper functios I made in Game and GamePanel to convert grid coordinates into isometric coordinates, to ge the current level, and to get the spritesheet location of a certain tile. Then I asked it to fill out the paintComponent function in GamePanel by loooping over the board in the current level, matching each tile code with its corresponding spritesheet locatino, athen creating an image from that and then drawing that image on to JPanel using the 10 parameter drawImage function in Graphics. Also, this time I asked if it had any questions because I had a theory that last time, the model wasn't confident abou the implementation but just didn't raise any concerns.
@@ -89,7 +89,7 @@ Prompt Entry 3:
 Result: I stopped the first prompt early on when it requested to change the Game file. after the second propmt, the model correctly implemented the movement if w/s or a/d was pressed, but incorrectly if both horizontal and vertical movement was requested. I thought that I specified the error enough in the third prompt, but apparently not because the third output didn't work either. So I ended up writing the code myself because it would have taken another few minutes to repropmt and get changes back, when I could have just made this change myself in a few minutes.
 
 Verified by: test + eyes
-Went wrong: I learned that I should only prompt the model for bigger, tasks, not miscellaneous items like this because it's just not time effective.
+Went wrong: Task was too big and prompt was too vague relative to the scope of the task. Ended up wasting time
 
 Prompt Entry 4:
 1. Currently i just refactored the Tile record to take in a hitbox. but the collision handling in moveAndCollide don't account for the hitbox of each tile. can you refactor moveAndCollide so it takes into account each tiles hitbox? IF YOU HAVE ANY QUESTIONS PELASE ASK
@@ -123,18 +123,26 @@ if a player tries to move into a grid spot with an immovable tile, the playuer s
 
 Went wrong: nothing really went wrong here. I think I broke up the chunks into manageable sizes, and I was more specific on the implementation plan than my previous prompting attemps, so the model had to do less thinking, and responded relatively quickly. 
 
-
 Prompt Entry 5:
 1. ok i want you to do  BIG REFACTOR. right now, my level grid stores tile codes, and when ever i want to access something i need to refere tot he correspondoing tile. but this is not scalable. becuase if i ever want anything custom for a tile, i will need to add extra infrastructure. so i want you to rfactor the level grid so that instead of storing tile codes, it stores Tile objects. and basically, Tile shoudl nwo be an abstract class. and every type of tile should extend that class. and when iterating over the grid to draw it, you should get the tile type, cast the tile to the appropriate type, and then call the tile's draw function. this is a REALLY BIG CHANGE. so please ask me questions because i am sure that i have not specified how to implement a lot of important info
 - Zoo asked: Which overall refactor model do you want? (This is the central decision — it determines whether the risky push/deferred/coin logic moves into Tile or stays in Game's manager lists.)
 
-2. i want to do a full merge. but befor eyou start, i have some quetions on your implementation.im confused on how you could possible move the lgoic of pushing into the pushable tie, because during a push the player speed is also dampened. and in general, for tiles that create effects that are not self contained to that tile, how will you implement these functionalities?
-- Zoo responds: Do you agree with this ownership split? Tile owns: its grid cell, its own animation/lerp/deferred/effect state, and draw/update. Game owns: neighbor-scan push-chain algorithm, atomic board rewrite, gravity/hop input pipeline, and world rules (score, win). Cross-tile effects go through a GameContext handle passed into tile.update/draw/onEnter (tiles request, Game applies), plus an optional small capability interface (e.g. MovementModifier / onEnter) for rules Game must sequence.
+2. i want to do a full merge. but befor eyou start, i have some quetions on your implementation.im confused on how you could possible move the logic of pushing into the pushable tie, because during a push the player speed is also dampened. and in general, for tiles that create effects that are not self contained to that tile, how will you implement these functionalities?
+- Zoo responds: Premise check: nothing is actually dampening the player today. I grepped every use of speed/dampen. There is no "tile reads dampened player speed" case to preserve--if anything you may want to add dampening later. the governing rule: State and animation intrinsic to one cell lives in that Tile. Logic that spans multiple entities(player + several blocks + the boardd) is an algorithm that stays in the Game orchestrator--which passes the needed context in as arguments and lets tiles request world changes out through that context. Do you agree with this ownership split? Tile owns: its grid cell, its own animation/lerp/deferred/effect state, and draw/update. Game owns: neighbor-scan push-chain algorithm, atomic board rewrite, gravity/hop input pipeline, and world rules (score, win). Cross-tile effects go through a GameContext handle passed into tile.update/draw/onEnter (tiles request, Game applies), plus an optional small capability interface (e.g. MovementModifier / onEnter) for rules Game must sequence.
 
-3. yes i agree. also i don't know if you were planning this but in the abstract tile function can you create canEnter and enter() functions? i want you to give your opinion, but i feel like these functions will add a LOT of flexibility in the tile functionality. for coins, you can add all the effect stuff in enter(). for immovables, you can just set canEtner to false, and for pushables you can set canEtner to be wheter there is room to push and on the enter you pusht eh block. etc. what do you think?
-- it agreed, and then started the implementation
+3. yes i agree with the split. and don't add teh plahgyer speed dmapen when the playher pushes a block; this was an old feature that i misremembered. you can star the impleemntation now
+
+Zoo started its implementation, but I REJECTED it halfway:
+4. wait i don't know fiyou were planning this but in te abstract tile function can you createa canEnter and enter() functions? i want you to give your opinino, but i feel like these functions will add a LOT of flexibility in the tile functionality. for coins, you can add all the effect stuff in enter(). for immovables, you can just set canEtner to false, and for pushables you can set canEtner to be wheter there is room to push and on the enter you pusht eh block. etc. what do you think?
+
+Zoo responds: My opinion: yes, do it — it's the keystone of the whole refactor...and a bunch of fluff that basically repeats its yes
+- It asks: The only open decision is coin timing: coins currently trigger ON REST (Game.collectCoins) and must also fire when the player FALLS onto them (gravity doesn't go through the hop path). How do you want enter() modeled for that?
+
+5. Two hooks: canEnter(ctx,dir)+enter(ctx,dir) fire at move-start for gating & move-initiation effects (wall/push/climb), PLUS an onArrive(ctx) that fires whenever the player comes to REST on a tile (from a hop OR a fall). Coins go in onArrive. Cleanest & most correct for gravity-drops; slightly more surface area.
+- Then it implemented the code and verified that everything still compiled. 
 
 Result: the refactor worked. Every feature still worked exactly the same, and the agent verified this by running commands in its own sandbox terminal. 
+Went wrong: although the refactor worked, the code still wasn't as abstracted as I wanted it to be. So I went back and rewrote some code to clean up the logic in the Game.java update function
 
 Prompt Entry 6:
 1. In the title screen, move the buttons up so that they aren't on the complete bottom. remove the play button, and enlarge the size of each button. and increase the height of each button, so that below you can put 3 apples. if the player has collected all 3 apples, they should be drawn with full opacity. for each apple that the player hasn't collected, draw it (starting from the rightmost apple) with 50% opacity. make sense?
@@ -147,7 +155,9 @@ Prompt Entry 6:
 - had to tweak some of the spacing manually afterwards
 
 Result: these prompts were pretty successful, they were just slow. (Not much I can do about that though). However, I learned that I can't expect ZooCode to successfully oneshot UI changes, since it can't actually see the GUI. 
+Went wrong: nothing
 
 
 Art credits:
-Most of the tileset and all of the critters came from: https://scrabling.itch.io/pixel-isometric-tiles
+Most of the tileset and all of the critter art came from: https://scrabling.itch.io/pixel-isometric-tiles
+The rest of the tileset I made by hand
