@@ -159,5 +159,7 @@ Went wrong: nothing
 
 
 Art credits:
+I got the pixel font from: https://yukipixels.itch.io/boldpixels
+I got the flower particle effect from: https://magicpixel.art/particles
 Most of the tileset and all of the critter art came from: https://scrabling.itch.io/pixel-isometric-tiles
 The rest of the tileset I made by hand
